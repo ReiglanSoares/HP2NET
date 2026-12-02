@@ -7,7 +7,9 @@ from pathlib import Path
 import warnings
 
 from .agents import run_agent1_planner, run_agent2_test_generator
+from .builder.workflow_rewriter import ExistingWorkflowRewriter
 from .llm import GenerationCancelled
+from .plugins.cli import run_plugin_command
 from .engine.generated_assets import ArtifactError, run_artifact_command
 from .engine.adapter_validation import print_adapter_report, validate_adapter
 from .engine.knowledge_suggestions import (
@@ -23,13 +25,10 @@ from .engine.discovery import (
     tool_to_app_name,
 )
 from .engine.graph import (
-    #build_interface_graph,
-    #find_path,
     resolve_workflow_path,
     validate_composition,
     validate_endpoints,
     simulate_tool_chain,
-    #validate_interfaces,
 )
 from .engine.integration import IntegrationError, build_integration_preview
 from .engine.knowledge import (
@@ -431,6 +430,16 @@ source commands:
   sources ingest [--profile PROFILE] [--tool TOOL] [--no-web] [--force]
   sources list [--profile PROFILE]
   sources validate [--profile PROFILE]
+plugin commands:
+  plugins list [--json]
+  plugins validate [PLUGIN_ID]
+project builder commands:
+  project plan [--prompt TEXT | --prompt-file FILE] --input DIRECTORY [--contract-mode MODE]
+  project generate BUILD_ID [--max-attempts N]
+  project refine BUILD_ID [--instruction TEXT | --instruction-file FILE]
+  project execute BUILD_ID [--container IMAGE] [--repair] [--max-attempts N]
+  project status BUILD_ID
+  project resume BUILD_ID
 """,
     )
     parser.add_argument(
@@ -550,13 +559,76 @@ source commands:
         "--profile", choices=("official", "user_only", "combined"), default="combined"
     )
 
+    plugins_parser = subparsers.add_parser(
+        "plugins", help="List and validate scientific plugins and execution backends."
+    )
+    plugin_actions = plugins_parser.add_subparsers(dest="plugin_action", required=True)
+    list_plugins_parser = plugin_actions.add_parser(
+        "list", help="List installed scientific, conversion, and execution plugins."
+    )
+    list_plugins_parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+    validate_plugins_parser = plugin_actions.add_parser(
+        "validate", help="Validate plugin manifests, types, and provenance."
+    )
+    validate_plugins_parser.add_argument("plugin_id", nargs="?", help="Validate only one plugin ID.")
+
+    project_parser = subparsers.add_parser(
+        "project",
+        help="Plan and later generate a standalone workflow project.",
+    )
+    project_actions = project_parser.add_subparsers(dest="project_action", required=True)
+    rewrite_project_parser = project_actions.add_parser(
+        "rewrite-existing",
+        help=(
+            "Use the configured AI to map and rewrite an existing working workflow "
+            "as a focused RAxML -> ASTRAL -> SNaQ project."
+        ),
+    )
+    rewrite_project_parser.add_argument(
+        "--source", default=".", help="Root of the existing working workflow."
+    )
+    rewrite_project_parser.add_argument(
+        "--output", help="Optional output project directory."
+    )
+    rewrite_project_parser.add_argument(
+        "--instruction", default="",
+        help="Additional preservation or organization instruction for the AI.",
+    )
+    rewrite_project_parser.add_argument(
+        "--input", help="Dataset used by the Docker smoke test."
+    )
+    rewrite_project_parser.add_argument(
+        "--container", default="phyloflow-runtime:1.0",
+        help="Docker image used to test the rewritten workflow.",
+    )
+    rewrite_project_parser.add_argument(
+        "--repair-attempts", type=int, default=6,
+        help="Maximum Docker executions with AI repair between failures.",
+    )
+    rewrite_project_parser.add_argument(
+        "--timeout", type=int, default=1200,
+        help="Timeout in seconds for each Docker execution.",
+    )
+    rewrite_project_parser.add_argument(
+        "--no-test", action="store_true",
+        help="Only rewrite files; skip Docker execution and automatic repair.",
+    )
+    rewrite_project_parser.add_argument(
+        "--resume", help="Resume an existing rewrite ID without remapping completed files.",
+    )
+
     arguments = parser.parse_args()
     if arguments.command in ("assets", "artifacts"):
         if any((arguments.print_code, arguments.preview, arguments.new_preview,
                 arguments.preview_source, arguments.integrate_generated)):
             parser.error("Asset commands cannot be combined with workflow options.")
         return arguments
-    if arguments.command in ("adapter", "sources"):
+    if arguments.command == "project":
+        if any((arguments.print_code, arguments.preview, arguments.new_preview,
+                arguments.preview_source, arguments.integrate_generated)):
+            parser.error("Project builder commands cannot be combined with workflow options.")
+        return arguments
+    if arguments.command in ("adapter", "sources", "plugins"):
         if any((arguments.print_code, arguments.preview, arguments.new_preview,
                 arguments.preview_source, arguments.integrate_generated)):
             parser.error("Adapter commands cannot be combined with workflow options.")
@@ -585,6 +657,30 @@ source commands:
         parser.error("--preview-source can only be used with --new-preview.")
     return arguments
 
+
+def _run_rewrite_command(arguments):
+    result = ExistingWorkflowRewriter().rewrite(
+        arguments.source,
+        instruction=arguments.instruction,
+        output_root=arguments.output,
+        execute=not arguments.no_test,
+        input_path=arguments.input,
+        image=arguments.container,
+        repair_attempts=arguments.repair_attempts,
+        timeout=arguments.timeout,
+        resume_id=arguments.resume,
+    )
+    print(f"Rewrite ID: {result.rewrite_id}")
+    print(f"Rewritten project: {result.project_root}")
+    print("Files: " + ", ".join(result.files))
+    print(f"Internal mapping and AI records: {result.internal_root}")
+    if result.smoke_result:
+        print(
+            f"Docker smoke test: PASSED (attempt {result.smoke_result.attempt})"
+        )
+        print(f"Execution record: {result.smoke_result.execution_root}")
+    return True
+
 def run():
     try:
         arguments = parse_arguments()
@@ -597,6 +693,10 @@ def run():
             return 0
         elif arguments.command == "sources":
             return 0 if run_source_command(arguments) else 1
+        elif arguments.command == "project":
+            return 0 if _run_rewrite_command(arguments) else 1
+        elif arguments.command == "plugins":
+            return 0 if run_plugin_command(arguments) else 1
         elif arguments.command == "adapter":
             validation_results = validate_adapter(
                 ADAPTER, IMPLEMENTATION_PATTERNS, project_path
@@ -641,8 +741,11 @@ def run():
     except IntegrationError as error:
         print(f"[INTEGRATION ERROR] {error}")
         return 1
+    except (ValueError, OSError, json.JSONDecodeError) as error:
+        print(f"[ERROR] {error}")
+        return 1
     except GenerationCancelled:
-        print("Execution completed without generating or modifying any files.")
+        print("Execution cancelled. Existing builder checkpoints and validated files were preserved.")
         return 130
     except KeyboardInterrupt:
         print("\nExecution cancelled by the user.")

@@ -1,0 +1,363 @@
+{
+    "schema_version": 1,
+    "plugin": {
+        "id": "snaq",
+        "name": "SNaQ",
+        "version": "1.0-compatible",
+        "kind": "scientific_tool",
+        "description": "Maximum pseudolikelihood inference of phylogenetic networks from quartet concordance factors and a starting species tree.",
+        "homepage": "https://juliaphylo.github.io/SNaQ.jl/stable/",
+        "license": "MIT"
+    },
+    "runtime": {
+        "kind": "julia",
+        "entrypoint": "run_snaq",
+        "source_template": "templates/snaq_legacy.jl",
+        "command": {
+            "executable": "{julia_executable}",
+            "arguments": [
+                "{script_path}",
+                "run",
+                "{quartet_concordance_factors}",
+                "{species_tree}",
+                "{output_dir}",
+                "{threads}",
+                "{hmax}",
+                "{runs}",
+                "{seed}"
+            ],
+            "working_directory": "{output_dir}"
+        },
+        "environment": {
+            "executables": [
+                "julia"
+            ],
+            "python_packages": [],
+            "julia_packages": [
+                "PhyloNetworks",
+                "SNaQ"
+            ],
+            "java_minimum": null
+        }
+    },
+    "execution": {
+        "pattern": "parameter_sweep",
+        "parallelism": "per_parameter",
+        "sweep_parameter": "hmax"
+    },
+    "ports": {
+        "inputs": [
+            {
+                "name": "quartet_concordance_factors",
+                "data_type": "quartet_concordance_factors",
+                "formats": [
+                    "quartet_cf_table"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Observed quartet concordance factors."
+            },
+            {
+                "name": "species_tree",
+                "data_type": "species_tree",
+                "formats": [
+                    "newick"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Unrooted, fully resolved starting topology."
+            }
+        ],
+        "outputs": [
+            {
+                "name": "phylogenetic_network",
+                "data_type": "phylogenetic_network",
+                "formats": [
+                    "extended_newick"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Best inferred network in extended Newick.",
+                "path_template": "{output_dir}/snaq_network_h{hmax}.newick"
+            },
+            {
+                "name": "snaq_scores",
+                "data_type": "snaq_scores",
+                "formats": [
+                    "tsv"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Pseudolikelihood score and optimization summary for the run.",
+                "path_template": "{output_dir}/snaq_scores_h{hmax}.tsv"
+            }
+        ]
+    },
+    "parameters": [
+        {
+            "name": "julia_executable",
+            "type": "string",
+            "required": true,
+            "default": "julia",
+            "cli_flag": null,
+            "description": "Julia executable."
+        },
+        {
+            "name": "script_path",
+            "type": "path",
+            "required": true,
+            "default": "scripts/snaq.jl",
+            "cli_flag": null,
+            "description": "Generated SNaQ Julia script."
+        },
+        {
+            "name": "threads",
+            "type": "integer",
+            "required": true,
+            "default": 4,
+            "minimum": 1,
+            "cli_flag": null,
+            "description": "Total CPU processes allocated to one SNaQ hmax search. The script starts threads-1 Julia workers so independent snaq! runs can execute in parallel, matching the original workflow behavior."
+        },
+        {
+            "name": "hmax",
+            "type": "integer_list",
+            "required": true,
+            "default": [
+                0,
+                1,
+                2,
+                3
+            ],
+            "minimum": 0,
+            "cli_flag": null,
+            "description": "Maximum hybridizations evaluated in separate searches."
+        },
+        {
+            "name": "runs",
+            "type": "integer",
+            "required": true,
+            "default": 10,
+            "minimum": 1,
+            "cli_flag": null,
+            "description": "Independent numerical optimization runs per hmax."
+        },
+        {
+            "name": "seed",
+            "type": "integer",
+            "required": true,
+            "default": 12345,
+            "minimum": 1,
+            "cli_flag": null,
+            "description": "Random seed used to make SNaQ optimization reproducible."
+        }
+    ],
+    "configuration": {
+        "section": "SNAQ",
+        "bindings": {
+            "julia_executable": "JuliaExecutable",
+            "script_path": "ScriptPath",
+            "threads": "Threads",
+            "hmax": "HMax",
+            "runs": "Runs",
+            "seed": "Seed"
+        }
+    },
+    "resources": {
+        "cpu": 4,
+        "cpu_parameter": "threads",
+        "memory_mb": 4096,
+        "walltime_minutes": 120,
+        "scales_with": "reticulations"
+    },
+    "smoke_test": {
+        "parameter_overrides": {
+            "threads": 1,
+            "hmax": [
+                0
+            ],
+            "runs": 1,
+            "seed": 12345
+        },
+        "input_policy": {
+            "max_gene_trees": 10,
+            "max_taxa": 8
+        },
+        "success_checks": [
+            "phylogenetic_network_exists",
+            "extended_newick_parses",
+            "score_is_finite"
+        ]
+    },
+    "validation": {
+        "preconditions": [
+            {
+                "id": "snaq_cf",
+                "kind": "numeric_table",
+                "target": "quartet_concordance_factors",
+                "severity": "error",
+                "description": "Concordance-factor input must parse and contain valid values."
+            },
+            {
+                "id": "snaq_start_tree",
+                "kind": "parse_newick",
+                "target": "species_tree",
+                "severity": "error",
+                "description": "Starting topology must parse and satisfy SNaQ requirements."
+            }
+        ],
+        "outputs": [
+            {
+                "id": "snaq_network",
+                "kind": "parse_extended_newick",
+                "target": "phylogenetic_network",
+                "severity": "error",
+                "description": "Final network must parse as extended Newick."
+            },
+            {
+                "id": "snaq_scores",
+                "kind": "numeric_table",
+                "target": "snaq_scores",
+                "severity": "error",
+                "description": "Run scores must be finite numeric values."
+            },
+            {
+                "id": "snaq_taxa",
+                "kind": "taxon_set_match",
+                "target": "phylogenetic_network",
+                "severity": "error",
+                "description": "Network taxa must match the starting tree and CF table."
+            }
+        ],
+        "implementation": [
+            {
+                "id": "input_file_validation",
+                "kind": "call_any",
+                "symbols": [
+                    "isfile"
+                ],
+                "description": "Validate every file input before scientific execution."
+            },
+            {
+                "id": "cf_table_loading",
+                "kind": "call_any",
+                "symbols": [
+                    "readTableCF",
+                    "readtableCF"
+                ],
+                "description": "Load the saved quartet table as the DataCF object required by snaq!."
+            },
+            {
+                "id": "starting_tree_loading",
+                "kind": "call_any",
+                "symbols": [
+                    "readTopology",
+                    "readnewicklevel1"
+                ],
+                "description": "Load and validate the starting topology with a documented API."
+            },
+            {
+                "id": "network_inference",
+                "kind": "call_any",
+                "symbols": [
+                    "snaq!"
+                ],
+                "description": "Execute maximum pseudolikelihood network inference."
+            },
+            {
+                "id": "legacy_snaq_signature",
+                "kind": "regex_any",
+                "symbols": [
+                    "snaq!\\s*\\(\\s*(?:deepcopy\\(\\s*)?start_tree\\s*\\)?\\s*,\\s*cf_data\\s*;?[^\\)]*hmax\\s*=\\s*h[^\\)]*filename\\s*=\\s*(?:prefix|run_prefix)[^\\)]*runs\\s*=\\s*(?:n_runs|runs_per_hmax|1)"
+                ],
+                "description": "For the installed PhyloNetworks-compatible API, call network = snaq!(start_tree, cf_data, hmax=h, filename=prefix, runs=n_runs), then serialize network with writeTopology(network)."
+            },
+            {
+                "id": "network_serialization",
+                "kind": "call_any",
+                "symbols": [
+                    "writeTopology",
+                    "writenewick"
+                ],
+                "description": "Serialize the final network explicitly in extended Newick."
+            },
+            {
+                "id": "output_directory",
+                "kind": "call_any",
+                "symbols": [
+                    "mkpath"
+                ],
+                "description": "Create the declared output directory before writing artifacts."
+            },
+            {
+                "id": "run_mode_arity",
+                "kind": "regex_any",
+                "symbols": [
+                    "length\\s*\\(\\s*ARGS\\s*\\)\\s*(?:==|!=)\\s*8"
+                ],
+                "description": "The run mode receives exactly eight Julia arguments: mode, CF table, starting tree, output directory, CPU processes, hmax, runs, and seed."
+            },
+            {
+                "id": "declared_network_path",
+                "kind": "text_any",
+                "symbols": [
+                    "snaq_network_h"
+                ],
+                "description": "Write the final extended-Newick network to an hmax-specific path declared by the plugin."
+            },
+            {
+                "id": "declared_scores_path",
+                "kind": "text_any",
+                "symbols": [
+                    "snaq_scores_h"
+                ],
+                "description": "Write finite optimization scores to an hmax-specific path declared by the plugin."
+            }
+        ]
+    },
+    "known_issues": [
+        {
+            "signature": "toplevel expression not at top level",
+            "cause": "A top-level-only Julia macro such as @everywhere was expanded inside a generated function.",
+            "remediation": "For workers added dynamically inside a function, load packages with Distributed.remotecall_eval instead of using @everywhere in local scope."
+        },
+        {
+            "signature": "starting topology",
+            "cause": "Starting species tree is rooted, unresolved, or incompatible with the concordance-factor taxa.",
+            "remediation": "Validate and normalize the starting topology before invoking SNaQ."
+        },
+        {
+            "signature": "optimization did not converge",
+            "cause": "Too few starts or a difficult network search at the requested hmax.",
+            "remediation": "Increase runs for the full analysis; keep hmax=0 and runs=1 only for smoke testing."
+        },
+        {
+            "signature": "output collision",
+            "cause": "More than one hmax search wrote to the same output filenames.",
+            "remediation": "Keep each normalized network and score filename parameterized by hmax; SNaQ native prefixes must also include hmax."
+        }
+    ],
+    "provenance": {
+        "review_status": "source_verified",
+        "sources": [
+            {
+                "id": "snaq_documentation",
+                "title": "SNaQ official documentation",
+                "url": "https://juliaphylo.github.io/SNaQ.jl/stable/",
+                "kind": "official_documentation"
+            },
+            {
+                "id": "phylonetworks_repository",
+                "title": "PhyloNetworks official repository",
+                "url": "https://github.com/crsl4/PhyloNetworks.jl",
+                "kind": "official_repository"
+            },
+            {
+                "id": "phylonetworks_article",
+                "title": "PhyloNetworks: A Package for Phylogenetic Networks",
+                "url": "https://doi.org/10.1093/molbev/msx235",
+                "kind": "primary_article"
+            }
+        ]
+    }
+}

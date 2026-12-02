@@ -7,7 +7,7 @@ This fork includes **PhyloFlowAI**, an independent tool for natural-language wor
 planning, deterministic validation, scientific-source ingestion, code generation, and
 safe integration previews. HP2NET support is provided through a dedicated adapter.
 
-See the complete [PhyloFlowAI documentation](phyloflow_ai/README.md) for installation,
+See the complete [PhyloFlowAI documentation](phyloflow/README.md) for installation,
 commands, architecture, sources, suggestions, previews, schemas, and limitations.
 
 Quick start from the repository root:

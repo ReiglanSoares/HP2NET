@@ -1,4 +1,10 @@
+from pathlib import Path
 import sys
+
+
+TOOL_SOURCE = Path(__file__).resolve().parent / "phyloflow" / "src"
+if str(TOOL_SOURCE) not in sys.path:
+    sys.path.insert(0, str(TOOL_SOURCE))
 
 from phyloflow_ai.adapters.hp2net.patterns import build_dynamic_pattern, resolve_implementation_pattern
 from phyloflow_ai.adapters.hp2net.renderer import RenderError, render_workflow

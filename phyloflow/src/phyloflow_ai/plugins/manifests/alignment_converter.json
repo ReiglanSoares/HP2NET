@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "plugin": {
+    "id": "alignment_converter",
+    "name": "Alignment format converter",
+    "version": "1.0.0",
+    "kind": "converter",
+    "description": "Normalizes supported per-locus alignments without changing the biological sequences.",
+    "homepage": "https://biopython.org/wiki/AlignIO",
+    "license": "BSD-3-Clause"
+  },
+  "runtime": {
+    "kind": "python",
+    "entrypoint": "convert_alignments",
+    "command": null,
+    "environment": {"executables": [], "python_packages": [{"distribution": "biopython", "module": "Bio"}], "julia_packages": [], "java_minimum": null}
+  },
+  "execution": {"pattern": "map", "parallelism": "per_locus", "sweep_parameter": null},
+  "ports": {
+    "inputs": [{"name": "dataset_alignment", "data_type": "dataset_alignment", "formats": ["nexus", "fasta", "phylip"], "cardinality": "one", "required": true, "description": "One input alignment selected by the orchestrator's per-locus fan-out."}],
+    "outputs": [{"name": "sequence_alignment", "data_type": "sequence_alignment", "formats": ["phylip"], "cardinality": "one", "required": true, "description": "One normalized PHYLIP-relaxed alignment with untruncated, unique taxon identifiers.", "path_template": "{output_dir}/{locus}.phy"}]
+  },
+  "parameters": [{"name": "output_format", "type": "string", "required": true, "default": "phylip-relaxed", "choices": ["phylip-relaxed"], "cli_flag": null, "description": "Biopython target serialization. PHYLIP-relaxed is mandatory to preserve taxon identifiers beyond the strict ten-character PHYLIP limit; the artifact's logical format remains phylip."}],
+  "configuration": {"section": null, "bindings": {}},
+  "resources": {"cpu": 1, "memory_mb": 512, "walltime_minutes": 10, "scales_with": "loci"},
+  "smoke_test": {"parameter_overrides": {}, "input_policy": {"max_loci": 2, "max_taxa": 8}, "success_checks": ["sequence_alignment_exists", "sequence_alignment_parses", "taxon_set_preserved"]},
+  "validation": {
+    "preconditions": [{"id": "alignment_parseable", "kind": "parse_alignment", "target": "dataset_alignment", "severity": "error", "description": "Every selected alignment must be parseable in its detected format."}, {"id": "raxml_input_constraints", "kind": "alignment_constraints", "target": "dataset_alignment", "severity": "error", "minimum_taxa": 4, "minimum_sites": 1, "alphabet": "nucleotide", "reject_all_gap": true, "description": "Each locus must contain at least four unique nucleotide taxa and one nonempty site before conversion."}],
+    "outputs": [{"id": "converted_alignment_parseable", "kind": "parse_alignment", "target": "sequence_alignment", "severity": "error", "description": "Converted PHYLIP-relaxed alignment must parse successfully."}, {"id": "converted_alignment_constraints", "kind": "alignment_constraints", "target": "sequence_alignment", "severity": "error", "minimum_taxa": 4, "minimum_sites": 1, "alphabet": "nucleotide", "reject_all_gap": true, "description": "Converted alignment must remain a valid nucleotide locus for RAxML."}, {"id": "converted_taxa_match", "kind": "taxon_set_match", "target": "sequence_alignment", "severity": "error", "description": "Conversion must preserve the input taxon set."}]
+  },
+  "known_issues": [{"signature": "No sequences found", "cause": "The selected Nexus file is metadata, a tree file, or uses an unsupported data block.", "remediation": "Inspect the Nexus blocks and select only files containing sequence matrices."}, {"signature": "Repeated name", "cause": "Strict PHYLIP serialization truncated distinct taxon identifiers to the same ten-character prefix.", "remediation": "Always serialize with Biopython phylip-relaxed and validate identifier uniqueness before scheduling RAxML."}, {"signature": "whitespace in taxon identifier", "cause": "An input attempted to use whitespace as part of a biological identifier, which is ambiguous in PHYLIP-relaxed.", "remediation": "Reject the locus or perform an explicit reversible normalization that emits an old-to-new taxon mapping; never rename taxa silently."}, {"signature": "TOO FEW SPECIES", "cause": "A locus contains fewer than four distinct taxa after parsing or filtering.", "remediation": "Reject the locus before RAxML and report its source path and parsed taxon count."}],
+  "provenance": {"review_status": "source_verified", "sources": [{"id": "biopython_alignio", "title": "Bio.AlignIO documentation", "url": "https://biopython.org/wiki/AlignIO", "kind": "official_documentation"}]}
+}

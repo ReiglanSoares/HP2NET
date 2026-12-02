@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "types": {
+    "dataset_alignment": {
+      "description": "Alignment collection discovered in a user dataset before normalization.",
+      "formats": ["fasta", "phylip", "nexus"],
+      "category": "alignment"
+    },
+    "sequence_alignment": {
+      "description": "One homologous sequence alignment for a locus or partition.",
+      "formats": ["fasta", "phylip", "nexus"],
+      "category": "alignment"
+    },
+    "best_gene_tree": {
+      "description": "Maximum-likelihood gene tree for one locus.",
+      "formats": ["newick"],
+      "category": "tree"
+    },
+    "supported_gene_tree": {
+      "description": "Maximum-likelihood gene tree annotated with branch support values.",
+      "formats": ["newick"],
+      "category": "tree"
+    },
+    "bootstrap_gene_trees": {
+      "description": "Bootstrap gene-tree replicates for one locus.",
+      "formats": ["newick_collection"],
+      "category": "tree_collection"
+    },
+    "gene_tree_collection": {
+      "description": "Newline-delimited gene trees, normally one inferred tree per locus.",
+      "formats": ["newick_collection"],
+      "category": "tree_collection"
+    },
+    "bootstrap_collection": {
+      "description": "Combined bootstrap gene-tree collections across loci.",
+      "formats": ["newick_collection"],
+      "category": "tree_collection"
+    },
+    "bootstrap_file_manifest": {
+      "description": "Ordered text file containing one bootstrap-tree file path per locus.",
+      "formats": ["path_list"],
+      "category": "metadata"
+    },
+    "species_tree_collection": {
+      "description": "Newline-delimited species trees produced by replicate-aware inference.",
+      "formats": ["newick_collection"],
+      "category": "tree_collection"
+    },
+    "species_tree": {
+      "description": "Species-level phylogenetic tree.",
+      "formats": ["newick"],
+      "category": "tree"
+    },
+    "quartet_concordance_factors": {
+      "description": "Observed quartet concordance-factor table for network inference.",
+      "formats": ["quartet_cf_table"],
+      "category": "numeric_table"
+    },
+    "phylogenetic_network": {
+      "description": "Phylogenetic network including reticulation edges and inheritance values.",
+      "formats": ["extended_newick"],
+      "category": "network"
+    },
+    "snaq_scores": {
+      "description": "Optimization scores and run summary produced during SNaQ inference.",
+      "formats": ["tsv", "csv", "text"],
+      "category": "numeric_table"
+    },
+    "distance_matrix": {
+      "description": "Pairwise evolutionary distance matrix.",
+      "formats": ["phylip_distance", "csv", "tsv"],
+      "category": "matrix"
+    },
+    "variant_dataset": {
+      "description": "Genomic variant calls.",
+      "formats": ["vcf", "bcf"],
+      "category": "variants"
+    },
+    "partition_definition": {
+      "description": "Partition boundaries and evolutionary models associated with an alignment.",
+      "formats": ["raxml_partitions", "nexus_sets"],
+      "category": "metadata"
+    }
+  },
+  "format_aliases": {
+    "fa": "fasta",
+    "fas": "fasta",
+    "fna": "fasta",
+    "phy": "phylip",
+    "phylip-relaxed": "phylip",
+    "nex": "nexus",
+    "nwk": "newick",
+    "tree": "newick",
+    "tre": "newick",
+    "extended-newick": "extended_newick"
+  }
+}

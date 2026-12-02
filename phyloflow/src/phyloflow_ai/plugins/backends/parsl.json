@@ -1,0 +1,142 @@
+{
+  "schema_version": 2,
+  "kind": "backend",
+  "trust_levels": {
+    "execution_verified": "Confirmed in the pinned runtime; record date and image digest.",
+    "source_verified": "Confirmed against official documentation or source.",
+    "carried_over": "Inherited from v1 but not rechecked in this revision.",
+    "unverified": "The Builder must ask the user or test before relying on it."
+  },
+  "backend": {"id": "parsl", "name": "Parsl", "version": "2025.6.9", "description": "Python parallel scripting and dataflow backend for local and scheduled workflow execution.", "homepage": "https://parsl-project.org/"},
+  "runtime": {
+    "language": "python",
+    "packages": {"parsl": "==2025.6.9"},
+    "module_imports": ["parsl"],
+    "symbol_imports": {
+      "Config": "parsl.config",
+      "ThreadPoolExecutor": "parsl.executors",
+      "HighThroughputExecutor": "parsl.executors",
+      "LocalProvider": "parsl.providers",
+      "SlurmProvider": "parsl.providers",
+      "SrunLauncher": "parsl.launchers",
+      "python_app": "parsl",
+      "bash_app": "parsl",
+      "join_app": "parsl",
+      "File": "parsl.data_provider.files",
+      "AppFuture": "parsl.dataflow.futures",
+      "DataFuture": "parsl.app.futures"
+    },
+    "version_policy": {"pinned": "2025.6.9", "on_upgrade": ["Run every coverage test.", "Downgrade execution_verified entries until they are rerun."]}
+  },
+  "roles": {
+    "scientific_apps": {"description": "Defines Parsl apps wrapping scientific tools.", "may_contain": ["python_app", "bash_app", "join_app"], "must_not_contain": ["Config construction", "provider settings", "scheduler options"]},
+    "infrastructure": {"description": "Builds Config from project settings.", "may_contain": ["Config", "executors", "providers", "launchers"], "must_not_contain": ["scientific command construction", "python_app", "bash_app"]},
+    "entrypoint": {"description": "Loads Config, submits apps, synchronizes futures and validates outputs.", "may_contain": ["parsl.load", "future synchronization", "output validation"], "must_not_contain": ["executor construction", "provider construction"]}
+  },
+  "validator_vocabulary": {
+    "ast_forbidden_symbol": "Fail when a dotted symbol appears in a role.",
+    "ast_required_symbol": "Fail when a dotted symbol is absent from a role.",
+    "ast_call_in_submission_loop": "Fail when result() appears in a loop that also submits an app.",
+    "ast_app_param": "Check a decorated function parameter.",
+    "ast_result_used_as_path": "Fail when a future result is treated as an artifact path.",
+    "cross_role_subset": "Require extracted values from one role to exist in another.",
+    "cross_role_forbidden": "Keep role-specific constructs separated.",
+    "prompt_only": "Generation guidance that is not claimed as mechanically verified."
+  },
+  "apps": [
+    {"name": "python_app", "purpose": "Execute serializable Python transformations asynchronously.", "options": [{"name": "executors", "type": "list[str]", "trust": "source_verified"}], "rules": [
+      {"id": "py-serializable-return", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Return serializable values or declared files.", "fix_hint": "Use File outputs for large or non-serializable results.", "trust": "carried_over"},
+      {"id": "py-explicit-files", "severity": "error", "check": {"kind": "ast_app_param", "param": "inputs_outputs", "required_when": "app_reads_or_writes_files"}, "message": "Declare file dependencies through inputs and outputs.", "fix_hint": "Add inputs=() and outputs=() and pass File objects.", "trust": "source_verified", "source": "parsl_futures"}
+    ]},
+    {"name": "bash_app", "purpose": "Execute an external command asynchronously.", "options": [{"name": "executors", "type": "list[str]", "trust": "source_verified"}], "rules": [
+      {"id": "bash-returns-string", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Return one shell command string.", "fix_hint": "Return the command instead of executing it while constructing the app.", "trust": "source_verified", "source": "parsl_apps"},
+      {"id": "bash-declared-outputs", "severity": "error", "check": {"kind": "ast_app_param", "param": "outputs", "required_when": "app_produces_files"}, "message": "Declare produced files before submission.", "fix_hint": "Add outputs=() and pass File objects.", "trust": "source_verified", "source": "parsl_futures"},
+      {"id": "bash-result-not-path", "severity": "error", "check": {"kind": "ast_result_used_as_path", "role": "entrypoint"}, "message": "AppFuture.result() is not an artifact mapping.", "fix_hint": "Use future.outputs or deterministic declared paths.", "trust": "carried_over"}
+    ]},
+    {"name": "join_app", "purpose": "Represent a subworkflow selected from upstream results.", "rules": [
+      {"id": "join-only-dynamic", "severity": "warning", "check": {"kind": "prompt_only"}, "message": "Use join_app only for dynamic subworkflows.", "fix_hint": "Use ordinary future chaining for static workflows.", "trust": "carried_over"}
+    ]}
+  ],
+  "dataflow": {
+    "future_types": [
+      {"name": "AppFuture", "purpose": "Tracks asynchronous app completion and values.", "rules": [{"id": "no-result-in-fanout", "severity": "error", "check": {"kind": "ast_call_in_submission_loop", "call": "result", "role": "entrypoint"}, "message": "Do not serialize fan-out by waiting during submission.", "fix_hint": "Submit all independent apps before synchronization.", "trust": "source_verified", "source": "parsl_futures"}]},
+      {"name": "DataFuture", "purpose": "Tracks a declared output file.", "rules": [{"id": "pass-datafuture", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Pass DataFuture or File downstream.", "fix_hint": "Use future.outputs[index].", "trust": "source_verified", "source": "parsl_futures"}]}
+    ],
+    "artifact_rules": [{"id": "tracked-files", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Use File for tracked artifacts and validate them after completion.", "fix_hint": "Declare output File objects before app submission.", "trust": "source_verified", "source": "parsl_futures"}]
+  },
+  "lifecycle": {
+    "load": "parsl.load(config)", "preferred_pattern": "with parsl.load(create_config(...)):", "fallback_pattern": "try/finally with parsl.clear()",
+    "rules": [
+      {"id": "lifecycle-cleanup", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Release resources after success or failure.", "fix_hint": "Use the verified context manager or try/finally with parsl.clear().", "trust": "source_verified", "source": "parsl_config"},
+      {"id": "no-wait-for-all", "severity": "error", "check": {"kind": "ast_forbidden_symbol", "symbol": "parsl.wait_for_all"}, "message": "Do not use parsl.wait_for_all.", "fix_hint": "Wait on relevant terminal futures.", "trust": "carried_over"},
+      {"id": "no-shutdown", "severity": "error", "check": {"kind": "ast_forbidden_symbol", "symbol": "parsl.shutdown"}, "message": "parsl.shutdown is unsupported.", "fix_hint": "Use the context manager or parsl.clear().", "trust": "carried_over"}
+    ]
+  },
+  "executors": [
+    {"name": "ThreadPoolExecutor", "purpose": "Run lightweight local tasks on the workflow host.", "support": "generated", "requires_provider": false, "compatible_providers": [], "parameters": [{"name": "label", "type": "str", "required": true, "trust": "carried_over"}, {"name": "max_threads", "type": "int", "required": false, "trust": "carried_over"}]},
+    {"name": "HighThroughputExecutor", "purpose": "Run process workers locally or across allocated nodes.", "support": "generated", "requires_provider": true, "compatible_providers": ["LocalProvider", "SlurmProvider"], "parameters": [{"name": "label", "type": "str", "required": true, "trust": "source_verified"}, {"name": "provider", "type": "provider", "required": true, "trust": "source_verified"}, {"name": "address", "type": "str", "required": false, "ask_user_when": "scheduler variant and network interface is unknown", "trust": "source_verified"}, {"name": "cores_per_worker", "type": "float", "required": false, "trust": "carried_over"}, {"name": "max_workers_per_node", "type": "int", "required": false, "trust": "source_verified"}]},
+    {"name": "MPIExecutor", "purpose": "Run tasks spanning multiple compute nodes.", "support": "catalogued_only", "requires_provider": true, "compatible_providers": ["SlurmProvider"], "parameters": [], "trust": "source_verified"},
+    {"name": "WorkQueueExecutor", "purpose": "Dynamically allocate worker resources.", "support": "catalogued_only", "parameters": [], "trust": "source_verified"},
+    {"name": "TaskVineExecutor", "purpose": "Provide worker resizing, caching and environment sharing.", "support": "catalogued_only", "parameters": [], "trust": "source_verified"},
+    {"name": "GlobusComputeExecutor", "purpose": "Run on Globus Compute endpoints.", "support": "catalogued_only", "parameters": [], "trust": "source_verified"}
+  ],
+  "providers": [
+    {"name": "LocalProvider", "purpose": "Provision local resources for HighThroughputExecutor.", "support": "generated", "compatible_executors": ["HighThroughputExecutor"], "parameters": [{"name": "init_blocks", "type": "int"}, {"name": "max_blocks", "type": "int"}, {"name": "worker_init", "type": "str"}]},
+    {"name": "SlurmProvider", "purpose": "Request blocks from Slurm.", "support": "generated", "compatible_executors": ["HighThroughputExecutor"], "parameters": [{"name": "partition", "type": "str", "required": true, "ask_user_when": "missing"}, {"name": "account", "type": "str", "required": false}, {"name": "walltime", "type": "str", "required": true, "ask_user_when": "missing"}, {"name": "nodes_per_block", "type": "int"}, {"name": "scheduler_options", "type": "str"}, {"name": "worker_init", "type": "str"}, {"name": "launcher", "type": "launcher"}], "launchers": [{"name": "SrunLauncher", "trust": "source_verified"}]}
+  ],
+  "config_options": [
+    {"name": "run_dir", "type": "str", "purpose": "Directory for Parsl logs.", "trust": "source_verified"},
+    {"name": "retries", "type": "int", "purpose": "Retry failed tasks.", "trust": "source_verified"},
+    {"name": "usage_tracking", "type": "bool|int", "purpose": "Report anonymous usage when explicitly enabled.", "trust": "source_verified"},
+    {"name": "checkpointing", "type": "object", "purpose": "Memoization and checkpointing, not generated until reviewed.", "trust": "unverified"}
+  ],
+  "variants": [
+    {"id": "local-threads", "selected_when": "execution.mode == local and tasks are lightweight", "executors": [{"name": "ThreadPoolExecutor", "label": "local_threads"}], "providers": [], "required_settings": [], "optional_settings": ["max_threads"]},
+    {"id": "local-htex", "selected_when": "execution.mode == local and tasks are process-heavy", "executors": [{"name": "HighThroughputExecutor", "label": "local_htex"}], "providers": [{"name": "LocalProvider"}], "required_settings": [], "optional_settings": ["max_workers_per_node", "cores_per_worker", "address"]},
+    {"id": "slurm-htex", "selected_when": "execution.mode == slurm", "executors": [{"name": "HighThroughputExecutor", "label": "slurm_htex"}], "providers": [{"name": "SlurmProvider"}], "required_settings": ["partition", "walltime"], "optional_settings": ["account", "nodes_per_block", "scheduler_options", "worker_init", "launcher", "address", "max_workers_per_node", "retries"]}
+  ],
+  "generation": {
+    "role": "infrastructure", "infrastructure_factory": {"name": "create_parsl_config", "takes": "ProjectConfig", "returns": "parsl.config.Config"}, "component_variant": "parsl-local-slurm-v2", "legacy_labels": {"local_threads": "local-threads", "slurm_htex": "slurm-htex"},
+    "rules": [
+      {"id": "gen-role-separation", "severity": "error", "check": {"kind": "cross_role_forbidden", "role": "infrastructure", "constructs": ["scientific command construction", "python_app", "bash_app"]}, "message": "Keep infrastructure outside scientific apps.", "fix_hint": "Move scientific commands to apps.py.", "trust": "carried_over"},
+      {"id": "gen-select-variant", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Generate only the selected execution variant.", "fix_hint": "Select a variant from execution mode and workload characteristics.", "trust": "carried_over"},
+      {"id": "gen-ask-required", "severity": "error", "check": {"kind": "prompt_only"}, "message": "Ask for missing required scheduler settings.", "fix_hint": "Do not invent partition, account, walltime or interface.", "trust": "unverified"}
+    ]
+  },
+  "validation": {
+    "required_symbols": [
+      {"symbol": "parsl.load", "role": "entrypoint", "when": "always"},
+      {"symbol": "Config", "role": "infrastructure", "when": "always"},
+      {"symbol": "bash_app", "role": "scientific_apps", "when": "external commands are selected"},
+      {"symbol": "ThreadPoolExecutor", "role": "infrastructure", "when": "variant == local-threads"},
+      {"symbol": "HighThroughputExecutor", "role": "infrastructure", "when": "variant in [local-htex, slurm-htex]"},
+      {"symbol": "SlurmProvider", "role": "infrastructure", "when": "variant == slurm-htex"}
+    ],
+    "cross_role_rules": [
+      {"id": "x-labels", "severity": "error", "check": {"kind": "cross_role_subset", "from": "scientific_apps.executors", "to": "infrastructure.executor_labels"}, "message": "Every app executor label must exist in Config.", "fix_hint": "Synchronize labels with the selected variant.", "trust": "source_verified"},
+      {"id": "x-result-path", "severity": "error", "check": {"kind": "ast_result_used_as_path", "role": "entrypoint"}, "message": "Do not derive bash artifacts from AppFuture.result().", "fix_hint": "Use future.outputs or declared paths.", "trust": "carried_over"}
+    ]
+  },
+  "coverage_tests": [
+    {"id": "config-builds-per-variant", "description": "Construct Config for each generated variant and representative optional settings."},
+    {"id": "compat-matrix-consistent", "description": "Check executor/provider compatibility in both directions."},
+    {"id": "smoke-per-local-variant", "description": "Run trivial python_app and bash_app in the pinned runtime and record image digest and date."}
+  ],
+  "known_issues": [
+    {"match": {"kind": "substring", "value": "cannot import name 'AppFuture'"}, "cause": "Parsl future classes were imported from modules that do not match the pinned runtime.", "remediation": "For Parsl 2025.6.9 import AppFuture from parsl.dataflow.futures and DataFuture from parsl.app.futures.", "rule_ids": ["compat-matrix-consistent"]},
+    {"match": {"kind": "substring", "value": "No data flow kernel is loaded"}, "cause": "An app ran before parsl.load.", "remediation": "Load one fresh Config before submitting apps.", "rule_ids": ["lifecycle-cleanup"]},
+    {"match": {"kind": "substring", "value": "Executor label"}, "cause": "An app references a missing executor label.", "remediation": "Synchronize app and Config labels.", "rule_ids": ["x-labels"]},
+    {"match": {"kind": "substring", "value": "SerializationError"}, "cause": "A process worker received a non-serializable value.", "remediation": "Use serializable values or declared files.", "rule_ids": ["py-serializable-return"]},
+    {"match": {"kind": "substring", "value": "DependencyError"}, "cause": "An upstream app failed.", "remediation": "Report and repair the original upstream exception.", "rule_ids": ["pass-datafuture"]}
+  ],
+  "provenance": {
+    "review_status": "partially_source_verified", "last_reviewed": "2026-11-25", "verification_notes": ["Version-sensitive behavior remains source_verified until exercised with Parsl 2025.6.9.", "No entry is execution_verified until coverage tests record runtime evidence."],
+    "sources": [
+      {"id": "parsl_apps", "title": "Parsl official writing apps guide", "url": "https://parsl.readthedocs.io/en/stable/userguide/apps/", "kind": "official_documentation"},
+      {"id": "parsl_futures", "title": "Parsl official futures guide", "url": "https://parsl.readthedocs.io/en/stable/userguide/workflows/futures.html", "kind": "official_documentation"},
+      {"id": "parsl_executors", "title": "Parsl official executors guide", "url": "https://parsl.readthedocs.io/en/stable/userguide/configuration/executors/", "kind": "official_documentation"},
+      {"id": "parsl_config", "title": "Parsl official Config guide", "url": "https://parsl.readthedocs.io/en/stable/userguide/configuration/config.html", "kind": "official_documentation"},
+      {"id": "parsl_repository", "title": "Parsl official repository", "url": "https://github.com/Parsl/parsl", "kind": "official_repository"}
+    ]
+  }
+}

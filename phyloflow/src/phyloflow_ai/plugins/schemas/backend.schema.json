@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phyloflow.ai/schemas/execution-backend-v2.json",
+  "title": "PhyloFlowAI execution backend manifest v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "trust_levels", "backend", "runtime", "roles", "validator_vocabulary", "apps", "dataflow", "lifecycle", "executors", "providers", "config_options", "variants", "generation", "validation", "coverage_tests", "known_issues", "provenance"],
+  "properties": {
+    "schema_version": {"const": 2},
+    "kind": {"const": "backend"},
+    "trust_levels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}},
+    "backend": {"$ref": "#/$defs/identity"},
+    "runtime": {"type": "object", "required": ["language", "packages", "version_policy"], "properties": {"language": {"const": "python"}, "packages": {"type": "object"}, "version_policy": {"type": "object"}}},
+    "roles": {"type": "object", "minProperties": 1},
+    "validator_vocabulary": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}},
+    "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/namedRules"}},
+    "dataflow": {"type": "object", "required": ["future_types", "artifact_rules"]},
+    "lifecycle": {"type": "object", "required": ["load", "preferred_pattern", "fallback_pattern", "rules"]},
+    "executors": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/component"}},
+    "providers": {"type": "array", "items": {"$ref": "#/$defs/component"}},
+    "config_options": {"type": "array", "items": {"type": "object", "required": ["name", "type", "purpose", "trust"]}},
+    "variants": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "selected_when", "executors", "providers", "required_settings", "optional_settings"]}},
+    "generation": {"type": "object", "required": ["role", "infrastructure_factory", "component_variant", "legacy_labels", "rules"]},
+    "validation": {"type": "object", "required": ["required_symbols", "cross_role_rules"]},
+    "coverage_tests": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "description"]}},
+    "known_issues": {"type": "array", "items": {"type": "object", "required": ["match", "cause", "remediation", "rule_ids"]}},
+    "provenance": {"type": "object", "required": ["review_status", "last_reviewed", "verification_notes", "sources"]}
+  },
+  "$defs": {
+    "identity": {"type": "object", "additionalProperties": false, "required": ["id", "name", "version", "description", "homepage"], "properties": {"id": {"type": "string", "pattern": "[a-z][a-z0-9_]*"}, "name": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}, "description": {"type": "string", "minLength": 1}, "homepage": {"type": "string", "pattern": "https://.+"}}},
+    "namedRules": {"type": "object", "required": ["name", "purpose", "rules"], "properties": {"name": {"type": "string"}, "purpose": {"type": "string"}, "options": {"type": "array"}, "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}}}},
+    "rule": {"type": "object", "required": ["id", "severity", "check", "message", "fix_hint", "trust"], "properties": {"id": {"type": "string"}, "severity": {"enum": ["error", "warning", "info"]}, "check": {"type": "object", "required": ["kind"]}, "message": {"type": "string"}, "fix_hint": {"type": "string"}, "trust": {"type": "string"}, "source": {"type": "string"}}},
+    "component": {"type": "object", "required": ["name", "purpose", "support", "parameters"], "properties": {"name": {"type": "string"}, "purpose": {"type": "string"}, "support": {"enum": ["generated", "catalogued_only"]}, "requires_provider": {"type": "boolean"}, "compatible_providers": {"type": "array"}, "compatible_executors": {"type": "array"}, "parameters": {"type": "array"}, "notes": {"type": "array"}, "launchers": {"type": "array"}, "trust": {"type": "string"}, "source": {"type": "string"}}}
+  }
+}

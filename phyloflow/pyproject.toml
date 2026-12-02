@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phyloflow-ai"
+version = "0.1.0"
+description = "Project-independent AI toolkit for phylogenetic workflow analysis and generation"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.28",
+    "pypdf>=3.0",
+]
+
+[project.scripts]
+phyloflow = "phyloflow_ai.cli:run"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+phyloflow_ai = [
+    "schemas/*.json",
+    "plugins/*.json",
+    "plugins/*.md",
+    "plugins/schemas/*.json",
+    "plugins/manifests/*.json",
+    "adapters/hp2net/knowledge/*.json",
+    "sources/*.json",
+    "sources/*.md",
+    "sources/manuals/*/*.json",
+    "sources/manuals/*/*.md",
+    "sources/manuals/*/*.pdf",
+]

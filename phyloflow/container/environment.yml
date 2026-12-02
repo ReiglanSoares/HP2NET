@@ -1,0 +1,14 @@
+name: phyloflow-runtime
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python=3.10.8
+  - pip
+  - openjdk=17
+  - raxml=8.2.12
+  - astral-tree=5.7.8
+  - biopython
+  - pip:
+      - parsl==2025.6.9

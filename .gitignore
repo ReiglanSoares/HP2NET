@@ -165,6 +165,20 @@ phyloflow_workspace/trash/*
 !phyloflow_workspace/trash/.gitkeep
 phyloflow_workspace/suggestions/*
 !phyloflow_workspace/suggestions/.gitkeep
+phyloflow_workspace/builder_runs/*
+!phyloflow_workspace/builder_runs/.gitkeep
+phyloflow_workspace/.internal/
+phyloflow_workspace/projects/
+
+# Local scientific runs and comparison outputs
+runs/
+comparison/
+
+# Local Portuguese reference translation; the published documentation is English.
+phyloflow/README.pt-BR.md
 
 # Rebuildable scientific source index and downloaded cache
 phyloflow_sources/.index/
+
+# Dataset archives expanded automatically by the builder
+.phyloflow_extracted/

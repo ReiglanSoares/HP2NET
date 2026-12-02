@@ -1,0 +1,202 @@
+{
+    "schema_version": 1,
+    "plugin": {
+        "id": "quartet_cf",
+        "name": "Quartet concordance-factor calculation",
+        "version": "1.0.0",
+        "kind": "converter",
+        "description": "Summarizes a collection of gene trees into observed quartet concordance factors for SNaQ.",
+        "homepage": "https://juliaphylo.github.io/SNaQ.jl/stable/",
+        "license": "MIT"
+    },
+    "runtime": {
+        "kind": "julia",
+        "entrypoint": "calculate_quartet_cf",
+        "source_template": "templates/snaq_legacy.jl",
+        "command": {
+            "executable": "{julia_executable}",
+            "arguments": [
+                "{script_path}",
+                "cf",
+                "{gene_tree_collection}",
+                "{quartet_concordance_factors}"
+            ],
+            "working_directory": "{output_dir}"
+        },
+        "environment": {
+            "executables": [
+                "julia"
+            ],
+            "python_packages": [],
+            "julia_packages": [
+                "PhyloNetworks",
+                "SNaQ"
+            ],
+            "java_minimum": null
+        }
+    },
+    "execution": {
+        "pattern": "single",
+        "parallelism": "once",
+        "sweep_parameter": null
+    },
+    "ports": {
+        "inputs": [
+            {
+                "name": "gene_tree_collection",
+                "data_type": "gene_tree_collection",
+                "formats": [
+                    "newick_collection"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "One estimated gene tree per locus."
+            }
+        ],
+        "outputs": [
+            {
+                "name": "quartet_concordance_factors",
+                "data_type": "quartet_concordance_factors",
+                "formats": [
+                    "quartet_cf_table"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Observed quartet concordance-factor table.",
+                "path_template": "{output_dir}/quartet_cf.txt"
+            }
+        ]
+    },
+    "parameters": [
+        {
+            "name": "julia_executable",
+            "type": "string",
+            "required": true,
+            "default": "julia",
+            "cli_flag": null,
+            "description": "Julia executable."
+        },
+        {
+            "name": "script_path",
+            "type": "path",
+            "required": true,
+            "default": "scripts/snaq.jl",
+            "cli_flag": null,
+            "description": "Generated Julia script implementing the documented PhyloNetworks calls."
+        }
+    ],
+    "configuration": {
+        "section": "SNAQ",
+        "bindings": {
+            "julia_executable": "JuliaExecutable",
+            "script_path": "ScriptPath"
+        }
+    },
+    "resources": {
+        "cpu": 1,
+        "memory_mb": 2048,
+        "walltime_minutes": 30,
+        "scales_with": "taxa"
+    },
+    "smoke_test": {
+        "parameter_overrides": {},
+        "input_policy": {
+            "max_gene_trees": 10,
+            "max_taxa": 12
+        },
+        "success_checks": [
+            "quartet_cf_table_exists",
+            "quartet_cf_rows_numeric"
+        ]
+    },
+    "validation": {
+        "preconditions": [
+            {
+                "id": "cf_gene_trees",
+                "kind": "parse_newick",
+                "target": "gene_tree_collection",
+                "severity": "error",
+                "description": "Gene trees must be parseable before concordance-factor calculation."
+            }
+        ],
+        "outputs": [
+            {
+                "id": "cf_table",
+                "kind": "numeric_table",
+                "target": "quartet_concordance_factors",
+                "severity": "error",
+                "description": "CF output must contain valid quartet rows and numeric concordance factors."
+            }
+        ],
+        "implementation": [
+            {
+                "id": "gene_tree_loading",
+                "kind": "call_any",
+                "symbols": [
+                    "readMultiTopology",
+                    "readmultinewick",
+                    "readTrees2CF",
+                    "readtrees2CF"
+                ],
+                "description": "Load the complete Newick gene-tree collection with a documented PhyloNetworks API."
+            },
+            {
+                "id": "quartet_cf_calculation",
+                "kind": "call_any",
+                "symbols": [
+                    "readTrees2CF",
+                    "readtrees2CF",
+                    "countquartetsintrees"
+                ],
+                "description": "Calculate concordance factors with a documented PhyloNetworks or SNaQ API instead of an invented quartet routine."
+            },
+            {
+                "id": "cf_mode_arity",
+                "kind": "regex_any",
+                "symbols": [
+                    "length\\s*\\(\\s*ARGS\\s*\\)\\s*(?:==|!=)\\s*3"
+                ],
+                "description": "The cf mode receives exactly three Julia arguments: mode, gene-tree collection, and CF output path."
+            },
+            {
+                "id": "cf_declared_output",
+                "kind": "regex_any",
+                "symbols": [
+                    "readTrees2CF\\s*\\([^\\n]*CFfile\\s*=\\s*output_path",
+                    "readtrees2CF\\s*\\([^\\n]*CFfile\\s*=\\s*output_path",
+                    "writeTableCF\\s*\\([^\\n]*output_path"
+                ],
+                "description": "Write the DataCF-compatible table to the exact output path supplied by the plugin command."
+            }
+        ]
+    },
+    "known_issues": [
+        {
+            "signature": "inconsistent taxon names",
+            "cause": "Gene trees do not share a normalized taxon naming scheme.",
+            "remediation": "Normalize and validate taxon labels before calculating concordance factors."
+        },
+        {
+            "signature": "summaryTreesQuartets.txt",
+            "cause": "A different readTrees2CF invocation enabled its auxiliary summary output.",
+            "remediation": "Keep writeSummary=false for the declared converter output; if summaries are requested later, declare them as an explicit optional artifact."
+        }
+    ],
+    "provenance": {
+        "review_status": "source_verified",
+        "sources": [
+            {
+                "id": "phylonetworks_repository",
+                "title": "PhyloNetworks official repository",
+                "url": "https://github.com/crsl4/PhyloNetworks.jl",
+                "kind": "official_repository"
+            },
+            {
+                "id": "phylonetworks_article",
+                "title": "PhyloNetworks: A Package for Phylogenetic Networks",
+                "url": "https://doi.org/10.1093/molbev/msx235",
+                "kind": "primary_article"
+            }
+        ]
+    }
+}

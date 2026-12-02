@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "plugin": {
+    "id": "raxml",
+    "name": "RAxML",
+    "version": "8.2.12",
+    "kind": "scientific_tool",
+    "description": "Maximum-likelihood inference of per-locus nucleotide gene trees with rapid bootstrap support.",
+    "homepage": "https://github.com/stamatak/standard-RAxML",
+    "license": "GPL-3.0"
+  },
+  "runtime": {
+    "kind": "external_cli",
+    "entrypoint": "run_raxml",
+    "command": {
+      "executable": "{executable}",
+      "arguments": ["-f", "a", "-m", "{model}", "-p", "{parsimony_seed}", "-x", "{bootstrap_seed}", "-N", "{bootstrap_replicates}", "-T", "{threads}", "-s", "{sequence_alignment}", "-n", "{run_name}", "-w", "{output_dir}"],
+      "working_directory": "{output_dir}"
+    },
+    "command_variants": [
+      {
+        "id": "hky85_nucleotide",
+        "when": {"parameter": "substitution_matrix_flag", "equals": "--HKY85"},
+        "requires_ports": [],
+        "command": {
+          "executable": "{executable}",
+          "arguments": ["-f", "a", "-m", "{model}", "--HKY85", "-p", "{parsimony_seed}", "-x", "{bootstrap_seed}", "-N", "{bootstrap_replicates}", "-T", "{threads}", "-s", "{sequence_alignment}", "-n", "{run_name}", "-w", "{output_dir}"],
+          "working_directory": "{output_dir}"
+        },
+        "postprocess": []
+      }
+    ],
+    "environment": {"executables": ["raxmlHPC-PTHREADS-AVX2", "raxmlHPC-PTHREADS-SSE3", "raxmlHPC-PTHREADS"], "python_packages": [], "julia_packages": [], "java_minimum": null}
+  },
+  "execution": {"pattern": "map", "parallelism": "per_locus", "sweep_parameter": null, "run_name_policy": {"source": "locus_stem", "sanitize": true, "unique_within": "output_dir"}},
+  "ports": {
+    "inputs": [{"name": "sequence_alignment", "data_type": "sequence_alignment", "formats": ["phylip", "fasta"], "cardinality": "one", "required": true, "description": "One aligned locus containing at least four taxa."}],
+    "outputs": [
+      {"name": "best_gene_tree", "data_type": "best_gene_tree", "formats": ["newick"], "cardinality": "one", "required": true, "description": "Best-scoring maximum-likelihood tree for the locus.", "path_template": "{output_dir}/RAxML_bestTree.{run_name}"},
+      {"name": "bootstrap_gene_trees", "data_type": "bootstrap_gene_trees", "formats": ["newick_collection"], "cardinality": "one", "required": true, "description": "Rapid bootstrap replicate trees for the locus.", "path_template": "{output_dir}/RAxML_bootstrap.{run_name}"},
+      {"name": "supported_gene_tree", "data_type": "supported_gene_tree", "formats": ["newick"], "cardinality": "one", "required": false, "description": "Best maximum-likelihood tree annotated with rapid-bootstrap branch support; retained for inspection and not substituted automatically for ASTRAL gene-tree input.", "path_template": "{output_dir}/RAxML_bipartitions.{run_name}"}
+    ]
+  },
+  "parameters": [
+    {"name": "executable", "type": "string", "required": true, "default": "raxmlHPC-PTHREADS-AVX2", "cli_flag": null, "description": "Available PTHREADS RAxML 8 executable appropriate for the CPU."},
+    {"name": "model", "type": "string", "required": true, "default": "GTRGAMMA", "cli_flag": "-m", "description": "RAxML nucleotide substitution-rate heterogeneity model. Protein models are outside this plugin version and require a protein-aware variant."},
+    {"name": "substitution_matrix_flag", "type": "string", "required": true, "default": "", "choices": ["", "--HKY85"], "cli_flag": null, "description": "Reviewed optional RAxML 8 substitution-matrix switch. Empty selects the native GTR matrix; --HKY85 selects HKY85 without embedding an arbitrary shell fragment."},
+    {"name": "threads", "type": "integer", "required": true, "default": 2, "minimum": 2, "cli_flag": "-T", "description": "Worker threads used by the PTHREADS executable."},
+    {"name": "parsimony_seed", "type": "integer", "required": true, "default": 12345, "minimum": 1, "cli_flag": "-p", "description": "Random seed for the parsimony starting tree."},
+    {"name": "bootstrap_seed", "type": "integer", "required": true, "default": 12345, "minimum": 1, "cli_flag": "-x", "description": "Random seed enabling rapid bootstrapping."},
+    {"name": "bootstrap_replicates", "type": "integer", "required": true, "default": 100, "minimum": 1, "cli_flag": "-N", "description": "Number of rapid bootstrap replicates."}
+  ],
+  "configuration": {"section": "RAXML", "bindings": {"executable": "Executable", "model": "EvolutionaryModel", "substitution_matrix_flag": "SubstitutionMatrixFlag", "threads": "Threads", "parsimony_seed": "ParsimonySeed", "bootstrap_seed": "BootstrapSeed", "bootstrap_replicates": "BootstrapReplicates"}},
+  "resources": {"cpu": 2, "cpu_parameter": "threads", "memory_mb": 2048, "walltime_minutes": 60, "scales_with": "sites"},
+  "smoke_test": {"parameter_overrides": {"threads": 2, "bootstrap_replicates": 2}, "input_policy": {"max_loci": 2, "min_taxa": 4, "max_taxa": 8, "max_sites": 500}, "success_checks": ["best_gene_tree_exists", "bootstrap_gene_trees_exists", "newick_outputs_parse"]},
+  "validation": {
+    "preconditions": [{"id": "raxml_input_alignment", "kind": "parse_alignment", "target": "sequence_alignment", "severity": "error", "description": "Alignment must parse and contain enough taxa and sites for inference."}, {"id": "raxml_executable", "kind": "command_available", "target": "executable", "severity": "error", "description": "Configured RAxML executable must be on PATH."}],
+    "outputs": [{"id": "raxml_best_tree", "kind": "parse_newick", "target": "best_gene_tree", "severity": "error", "description": "Best tree must be nonempty valid Newick."}, {"id": "raxml_bootstraps", "kind": "parse_newick", "target": "bootstrap_gene_trees", "severity": "error", "description": "Bootstrap output must contain parseable Newick trees."}, {"id": "raxml_taxa", "kind": "taxon_set_match", "target": "best_gene_tree", "severity": "error", "description": "Tree leaves must match alignment taxa."}]
+  },
+  "known_issues": [
+    {"signature": "TOO FEW SPECIES", "cause": "The alignment did not parse as intended or contains too few distinct taxa.", "remediation": "Validate the converted alignment and require at least four taxa before scheduling RAxML."},
+    {"signature": "only accepts absolute path names", "cause": "The value passed to -w is relative.", "remediation": "Resolve output_dir to an absolute path before constructing the command."},
+    {"signature": "RAxML_info file already exists", "cause": "The generated run_name collides with an earlier execution in the same output directory.", "remediation": "Generate a sanitized name unique per locus and execution directory; never reuse an occupied RAxML output prefix silently."},
+    {"signature": "PROTGAMMA or protein model required", "cause": "A protein alignment was supplied to the nucleotide-scoped RAxML plugin.", "remediation": "Reject the dataset before execution or select a future protein-aware RAxML command variant with a compatible PROT model."}
+  ],
+  "provenance": {"review_status": "source_verified", "sources": [{"id": "raxml_repository", "title": "Standard RAxML 8.2.12 repository", "url": "https://github.com/stamatak/standard-RAxML", "kind": "official_repository"}, {"id": "raxml_manual", "title": "RAxML version 8 manual", "url": "https://github.com/stamatak/standard-RAxML/blob/master/manual/NewManual.pdf", "kind": "official_manual"}]}
+}

@@ -1,0 +1,278 @@
+{
+    "schema_version": 1,
+    "plugin": {
+        "id": "astral",
+        "name": "ASTRAL-III",
+        "version": "5.7.8",
+        "kind": "scientific_tool",
+        "description": "Infers a species tree from a collection of unrooted gene trees under the multi-species coalescent.",
+        "homepage": "https://github.com/smirarab/ASTRAL",
+        "license": "custom-academic"
+    },
+    "runtime": {
+        "kind": "java",
+        "entrypoint": "run_astral",
+        "command": {
+            "executable": "{java_executable}",
+            "arguments": [
+                "-Xmx{java_memory}",
+                "-jar",
+                "{jar_path}",
+                "-i",
+                "{gene_tree_collection}",
+                "-t",
+                "{annotation_mode}",
+                "-o",
+                "{species_tree}"
+            ],
+            "working_directory": "{output_dir}"
+        },
+        "command_variants": [
+            {
+                "id": "multilocus_bootstrap",
+                "when": {"parameter": "support_mode", "equals": "multilocus_bootstrap"},
+                "requires_ports": ["bootstrap_file_manifest"],
+                "command": {
+                    "executable": "{java_executable}",
+                    "arguments": ["-Xmx{java_memory}", "-jar", "{jar_path}", "-i", "{gene_tree_collection}", "-b", "{bootstrap_file_manifest}", "-r", "{bootstrap_replicates}", "-s", "{seed}", "-t", "{annotation_mode}", "-o", "{species_tree_collection}"],
+                    "working_directory": "{output_dir}"
+                },
+                "postprocess": [
+                    {"operation": "select_last_nonempty_line", "source": "species_tree_collection", "target": "species_tree"}
+                ]
+            }
+        ],
+        "environment": {
+            "executables": [
+                "java"
+            ],
+            "python_packages": [],
+            "julia_packages": [],
+            "java_minimum": "1.6"
+        }
+    },
+    "execution": {
+        "pattern": "single",
+        "parallelism": "once",
+        "sweep_parameter": null
+    },
+    "ports": {
+        "inputs": [
+            {
+                "name": "gene_tree_collection",
+                "data_type": "gene_tree_collection",
+                "formats": [
+                    "newick_collection"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Newick gene trees in a single input file."
+            },
+            {
+                "name": "bootstrap_file_manifest",
+                "data_type": "bootstrap_file_manifest",
+                "formats": ["path_list"],
+                "cardinality": "one",
+                "required": false,
+                "description": "Ordered list of per-locus bootstrap-tree files, required only by the multilocus_bootstrap command variant."
+            }
+        ],
+        "outputs": [
+            {
+                "name": "species_tree",
+                "data_type": "species_tree",
+                "formats": [
+                    "newick"
+                ],
+                "cardinality": "one",
+                "required": true,
+                "description": "Inferred species tree written by ASTRAL.",
+                "path_template": "{output_dir}/species_tree.newick"
+            },
+            {
+                "name": "species_tree_collection",
+                "data_type": "species_tree_collection",
+                "formats": ["newick_collection"],
+                "cardinality": "one",
+                "required": false,
+                "description": "Raw ASTRAL multilocus-bootstrap output: replicate trees, consensus, and final supported main tree.",
+                "path_template": "{output_dir}/astral_bootstrap_trees.newick"
+            }
+        ]
+    },
+    "parameters": [
+        {
+            "name": "java_executable",
+            "type": "string",
+            "required": true,
+            "default": "java",
+            "cli_flag": null,
+            "description": "Java runtime executable."
+        },
+        {
+            "name": "jar_path",
+            "type": "path",
+            "required": true,
+            "default": "tools/astral/astral.jar",
+            "cli_flag": "-jar",
+            "environment_variable": "ASTRAL_JAR",
+            "description": "Path to the ASTRAL JAR and its adjacent library directory; ASTRAL_JAR overrides the local fallback."
+        },
+        {
+            "name": "java_memory",
+            "type": "string",
+            "required": true,
+            "default": "4G",
+            "cli_flag": "-Xmx",
+            "description": "Maximum Java heap size."
+        },
+        {
+            "name": "support_mode",
+            "type": "string",
+            "required": true,
+            "default": "local_posterior",
+            "choices": ["local_posterior", "multilocus_bootstrap"],
+            "cli_flag": null,
+            "description": "Support-analysis mode. local_posterior reports ASTRAL local posterior support; multilocus_bootstrap requests replicate-aware support and requires per-locus bootstrap collections from upstream."
+        },
+        {
+            "name": "annotation_mode",
+            "type": "integer",
+            "required": true,
+            "default": 3,
+            "choices": [0, 1, 2, 3, 4, 8, 10],
+            "cli_flag": "-t",
+            "description": "ASTRAL annotation mode passed with -t. The default value 3 preserves local posterior probabilities and branch lengths; mode 2 requests extensive quartet annotations and mode 10 performs the polytomy test."
+        },
+        {
+            "name": "bootstrap_replicates",
+            "type": "integer",
+            "required": false,
+            "default": 100,
+            "minimum": 1,
+            "cli_flag": "-r",
+            "description": "Number of multilocus bootstrap replicates when support_mode is multilocus_bootstrap; ignored in local-posterior mode."
+        },
+        {
+            "name": "seed",
+            "type": "integer",
+            "required": false,
+            "default": 692,
+            "minimum": 1,
+            "cli_flag": "-s",
+            "description": "ASTRAL random seed used by multilocus bootstrapping."
+        }
+    ],
+    "configuration": {
+        "section": "ASTRAL",
+        "bindings": {
+            "java_executable": "JavaExecutable",
+            "jar_path": "JarPath",
+            "java_memory": "JavaMemory",
+            "support_mode": "SupportMode",
+            "annotation_mode": "AnnotationMode",
+            "bootstrap_replicates": "BootstrapReplicates",
+            "seed": "Seed"
+        }
+    },
+    "resources": {
+        "cpu": 1,
+        "memory_mb": 5120,
+        "walltime_minutes": 30,
+        "scales_with": "taxa"
+    },
+    "smoke_test": {
+        "parameter_overrides": {
+            "java_memory": "1G"
+        },
+        "input_policy": {
+            "max_gene_trees": 10,
+            "max_taxa": 20
+        },
+        "success_checks": [
+            "species_tree_exists",
+            "species_tree_parses",
+            "taxon_set_preserved"
+        ]
+    },
+    "validation": {
+        "preconditions": [
+            {
+                "id": "astral_gene_trees",
+                "kind": "parse_newick",
+                "target": "gene_tree_collection",
+                "severity": "error",
+                "description": "Input file must contain parseable Newick gene trees."
+            },
+            {
+                "id": "astral_java",
+                "kind": "command_available",
+                "target": "java_executable",
+                "severity": "error",
+                "description": "Java runtime must be available."
+            },
+            {
+                "id": "astral_jar",
+                "kind": "exists",
+                "target": "jar_path",
+                "severity": "error",
+                "description": "ASTRAL JAR must exist."
+            }
+        ],
+        "outputs": [
+            {
+                "id": "astral_species_tree",
+                "kind": "parse_newick",
+                "target": "species_tree",
+                "severity": "error",
+                "description": "Species tree must parse as Newick."
+            },
+            {
+                "id": "astral_taxa",
+                "kind": "taxon_set_match",
+                "target": "species_tree",
+                "severity": "error",
+                "description": "Species-tree leaves must match the expected gene-tree taxa."
+            }
+        ]
+    },
+    "known_issues": [
+        {
+            "signature": "Unable to convert output path to a Long",
+            "cause": "Command assembly shifted ASTRAL arguments so a file path replaced the integer value belonging to -r or -s.",
+            "remediation": "Choose the mode-specific output path before building the argument list. Keep -o paired with the output path, -r with bootstrap_replicates, and -s with seed; never replace args[-1]."
+        },
+        {
+            "signature": "Unable to access jarfile",
+            "cause": "ASTRAL JAR path is missing or incorrectly resolved.",
+            "remediation": "Resolve jar_path relative to the generated project and verify it during preflight."
+        },
+        {
+            "signature": "NoClassDefFoundError",
+            "cause": "The ASTRAL distribution is incomplete or its dependency directory is no longer adjacent to the configured JAR.",
+            "remediation": "Stage the complete ASTRAL distribution directory, including the JAR and adjacent lib directory, instead of copying the JAR alone."
+        },
+        {
+            "signature": "terminal branches empty",
+            "cause": "ASTRAL may omit terminal branch lengths by design.",
+            "remediation": "Validate topology independently of terminal branch lengths; add dummy lengths only for downstream tools that require them."
+        }
+    ],
+    "provenance": {
+        "review_status": "source_verified",
+        "sources": [
+            {
+                "id": "astral_repository",
+                "title": "ASTRAL official repository and usage documentation",
+                "url": "https://github.com/smirarab/ASTRAL",
+                "kind": "official_repository"
+            },
+            {
+                "id": "astral_readme",
+                "title": "ASTRAL command-line documentation",
+                "url": "https://github.com/smirarab/ASTRAL/blob/master/README.template.md",
+                "kind": "official_documentation"
+            }
+        ]
+    }
+}
