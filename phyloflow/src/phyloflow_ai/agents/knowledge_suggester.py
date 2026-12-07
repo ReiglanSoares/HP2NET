@@ -3,7 +3,6 @@ import json
 from ..config import MODEL_NAME, OLLAMA_API_ENDPOINT
 from ..llm import generate_stream
 
-
 def analyze_knowledge_gaps(diagnostics, source_context):
     prompt = (
         "You are reviewing candidate additions to a phylogenetic workflow knowledge base.\n"

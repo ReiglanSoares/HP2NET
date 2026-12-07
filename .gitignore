@@ -174,11 +174,11 @@ phyloflow_workspace/projects/
 runs/
 comparison/
 
-# Local Portuguese reference translation; the published documentation is English.
-phyloflow/README.pt-BR.md
-
-# Rebuildable scientific source index and downloaded cache
-phyloflow_sources/.index/
-
 # Dataset archives expanded automatically by the builder
 .phyloflow_extracted/
+
+comparacao_completa.diff
+relatorio_cli.txt
+phyloflow_workspace/consensus_test/
+phyloflow_workspace/mrbayes_test/
+phyloflow_workspace/rooted_trees/

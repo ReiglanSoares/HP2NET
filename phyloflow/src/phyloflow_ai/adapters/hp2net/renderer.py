@@ -1,35 +1,11 @@
-"""Deterministic renderer: builds the workflow function from the knowledge base."""
+
+"""Deterministic renderer for HP2Net component workflows."""
 
 import re
 
 
 class RenderError(Exception):
-    """Raised when a tool chain cannot be rendered without the LLM."""
-
-
-SCOPES = {
-    "once": "once",
-    "per_gene": "gene",
-    "per_prune_file": "prune",
-    "per_hmax": "hmax",
-}
-HMAX_FIELDS = {
-    "setup_phylonet_data": "phylonet_hmax",
-    "phylonet": "phylonet_hmax",
-    "snaq": "snaq_hmax",
-}
-WAIT_AFTER = {"setup_bucky_data"}
-PRUNE_GLOB = ("bucky", "*.txt")
-
-
-def _options(requirements):
-    options = set()
-    for requirement in requirements:
-        if isinstance(requirement, list):
-            options.update(requirement)
-        else:
-            options.add(requirement)
-    return options
+    """Raised when a component chain cannot be rendered."""
 
 
 def _function_name(raw_name):
@@ -39,135 +15,127 @@ def _function_name(raw_name):
     return name
 
 
-def _input_location(app, specs, artifacts, initial):
-    for option in sorted(_options(specs[app].get("requires", []))):
-        if option not in initial:
-            continue
-        artifact = artifacts.get(option, {})
-        directory = artifact.get("directory", "").strip("/")
-        pattern = artifact.get("file_pattern")
-        if directory and pattern:
-            segments = ", ".join(repr(part) for part in directory.split("/"))
-            return segments, pattern
-    raise RenderError(
-        f"apps.{app} has no initial input artifact with a directory and a file pattern."
-    )
+def _step_name(step):
+    if isinstance(step, str):
+        return step
+    if isinstance(step, dict):
+        return step.get("name", "")
+    return ""
 
 
 def render_workflow(steps, knowledge, function_name):
-    tools = knowledge.get("tools", {})
-    specs = knowledge.get("apps", {})
+    names = [_step_name(step) for step in steps]
+
+    required = [
+        "mrbayes",
+        "root_nexus_consensus_tree",
+        "aggregate_newick_trees",
+        "build_phylonet_input",
+        "phylonet",
+    ]
+
+    if names != required:
+        raise RenderError(
+            "The MVP renderer requires this component chain: "
+            + " -> ".join(required)
+        )
+
     artifacts = knowledge.get("artifacts", {})
-    initial = set(knowledge.get("initial_artifacts", []))
+    alignment = artifacts.get("nexus_alignment", {})
+    alignment_directory = alignment.get("directory", "").strip("/")
+    alignment_pattern = alignment.get("file_pattern")
 
-    apps = []
-    for tool in steps:
-        if tool not in tools:
-            raise RenderError(f"Unknown tool: {tool}")
-        for app in tools[tool].get("apps", []):
-            if app not in apps:
-                apps.append(app)
-    if not apps:
-        raise RenderError("No apps to render.")
+    if not alignment_directory or not alignment_pattern:
+        raise RenderError(
+            "The nexus_alignment artifact must define directory and file_pattern."
+        )
 
-    blocks = []
-    previous = None
-    for app in apps:
-        spec = specs.get(app)
-        if spec is None:
-            raise RenderError(f"apps.{app} has no specification.")
-        scope = SCOPES.get(spec.get("cardinality"))
-        if scope is None:
-            raise RenderError(f"apps.{app} has an unsupported cardinality.")
-        available = initial if previous is None else set(specs[previous].get("produces", []))
-        if not _options(spec.get("requires", [])) & available:
-            source = previous or "the initial artifacts"
-            raise RenderError(f"apps.{app} is not fed by {source}; the chain is not linear.")
-        if blocks and scope in ("gene", "hmax") and blocks[-1]["scope"] == scope:
-            blocks[-1]["apps"].append(app)
-        else:
-            blocks.append({"scope": scope, "apps": [app]})
-        previous = app
+    lines = [
+        "import glob",
+        "import os",
+        "from phyloflow_ai.operators.generated.root_nexus_consensus_tree import "
+        "root_nexus_consensus_tree",
+        "from phyloflow_ai.operators.generated.aggregate_newick_trees import "
+        "aggregate_newick_trees",
+        "from phyloflow_ai.operators.generated.build_phylonet_input import "
+        "build_phylonet_input",
+        "",
+        f"def {_function_name(function_name)}(config, basedir, prepare_to_run):",
+        "    work_dir = basedir['dir']",
+        "    outgroup = basedir.get('outgroup')",
+        "    if not outgroup:",
+        "        raise ValueError('The HP2Net basedir does not define an outgroup.')",
+        "",
+        "    alignment_dir = os.path.join(work_dir, "
+        + repr(alignment_directory) + ")",
+        "    datalist = sorted(glob.glob(os.path.join(alignment_dir, "
+        + repr(alignment_pattern) + ")))",
+        "    if not datalist:",
+        "        raise FileNotFoundError("
+        "'No input alignments were found: ' + alignment_dir)",
+        "",
+        "    ret_mrbayes = []",
+        "    for input_file in datalist:",
+        "        ret_mrbayes.append(",
+        "            apps.mrbayes(",
+        "                basedir=basedir,",
+        "                config=config,",
+        "                input_file=input_file,",
+        "                inputs=prepare_to_run,",
+        "            )",
+        "        )",
+        "",
+        "    wait_for_all(ret_mrbayes)",
+        "",
+        "    rooted_dir = os.path.join(work_dir, 'phyloflow_generated', 'rooted_trees')",
+        "    os.makedirs(rooted_dir, exist_ok=True)",
+        "    rooted_trees = []",
+        "",
+        "    for input_file in datalist:",
+        "        consensus_file = os.path.join(",
+        "            work_dir,",
+        "            config.mrbayes_dir,",
+        "            os.path.basename(input_file) + '.con.tre',",
+        "        )",
+        "        rooted_file = os.path.join(",
+        "            rooted_dir,",
+        "            os.path.basename(input_file) + '.tree',",
+        "        )",
+        "        rooted_trees.append(",
+        "            root_nexus_consensus_tree(",
+        "                input_file=consensus_file,",
+        "                output_file=rooted_file,",
+        "                outgroup=outgroup,",
+        "            )",
+        "        )",
+        "",
+        "    aggregated_dir = os.path.join(work_dir, 'phyloflow_generated')",
+        "    os.makedirs(aggregated_dir, exist_ok=True)",
+        "    aggregated_file = os.path.join(aggregated_dir, 'rooted_gene_trees.tre')",
+        "    aggregate_newick_trees(",
+        "        tree_files=rooted_trees,",
+        "        output_file=aggregated_file,",
+        "    )",
+        "",
+        "    phylonet_dir = os.path.join(work_dir, config.phylonet_dir)",
+        "    os.makedirs(phylonet_dir, exist_ok=True)",
+        "    phylonet_input = os.path.join(phylonet_dir, config.phylonet_input)",
+        "    build_phylonet_input(",
+        "        tree_file=aggregated_file,",
+        "        output_file=phylonet_input,",
+        "        max_reticulations=1,",
+        "        search_replicates=int(getattr(config, 'phylonet_runs', 1000)),",
+        "        parallelism=int(config.phylonet_threads),",
+        "    )",
+        "",
+        "    ret_phylonet = apps.phylonet(",
+        "        basedir=basedir,",
+        "        config=config,",
+        "        input_file=phylonet_input,",
+        "        inputs=ret_mrbayes,",
+        "    )",
+        "",
+        "    return [ret_phylonet]",
+    ]
 
-    body = []
-    incoming = "prepare_to_run"
-    result = None
-    result_is_list = False
-    for block in blocks:
-        names, scope = block["apps"], block["scope"]
-        last = names[-1]
-        result = f"ret_{last}"
-        result_is_list = scope != "once"
-
-        if scope == "once":
-            body.append(f"{result} = apps.{last}(basedir=basedir, config=config, inputs={incoming})")
-            if last in WAIT_AFTER:
-                body.append(f"wait_for_all([{result}])")
-            incoming = f"[{result}]"
-
-        elif scope == "gene":
-            segments, pattern = _input_location(names[0], specs, artifacts, initial)
-            body.append(f"datalist = glob.glob(os.path.join(basedir['dir'], {segments}, {pattern!r}))")
-            body.append(f"{result} = []")
-            body.append("for input_file in datalist:")
-            call_inputs = incoming
-            for app in names[:-1]:
-                body.append(
-                    f"    ret_{app} = apps.{app}(basedir=basedir, config=config, "
-                    f"input_file=input_file, inputs={call_inputs})"
-                )
-                call_inputs = f"[ret_{app}]"
-            body.append(
-                f"    {result}.append(apps.{last}(basedir=basedir, config=config, "
-                f"input_file=input_file, inputs={call_inputs}))"
-            )
-            incoming = result
-
-        elif scope == "prune":
-            if len(names) != 1:
-                raise RenderError("Prune-file loops with several apps are not supported.")
-            folder, pattern = PRUNE_GLOB
-            body.append(f"prune_files = glob.glob(os.path.join(basedir['dir'], {folder!r}, {pattern!r}))")
-            body.append(f"{result} = []")
-            body.append("for prune_tree in prune_files:")
-            body.append(
-                f"    {result}.append(apps.{last}(basedir=basedir, config=config, "
-                f"prune_file=prune_tree, inputs={incoming}))"
-            )
-            incoming = result
-
-        else:
-            fields = {HMAX_FIELDS.get(app) for app in names}
-            if None in fields or len(fields) != 1:
-                raise RenderError(f"Cannot determine the hmax field for: {', '.join(names)}.")
-            field = fields.pop()
-            if "phylonet" in names:
-                body.append("out_dir = os.path.join(basedir['dir'], config.phylonet_dir)")
-            body.append(f"{result} = []")
-            body.append(f"for h in config.{field}:")
-            call_inputs = incoming
-            for app in names[:-1]:
-                body.append(
-                    f"    ret_{app} = apps.{app}(basedir=basedir, config=config, "
-                    f"hmax=h, inputs={call_inputs})"
-                )
-                call_inputs = f"[ret_{app}]"
-            if last == "phylonet":
-                body.append(
-                    "    filename = os.path.join(out_dir, basedir['tree_method'] + '_' + h + '_' "
-                    "+ config.phylonet_input)"
-                )
-                body.append(
-                    f"    {result}.append(apps.phylonet(basedir=basedir, config=config, "
-                    f"input_file=filename, inputs={call_inputs}))"
-                )
-            else:
-                body.append(
-                    f"    {result}.append(apps.{last}(basedir=basedir, config=config, "
-                    f"hmax=h, inputs={call_inputs}))"
-                )
-            incoming = result
-
-    body.append(f"return {result}" if result_is_list else f"return [{result}]")
-    header = f"def {_function_name(function_name)}(config, basedir, prepare_to_run):"
-    return "\n".join([header] + ["    " + line for line in body]) + "\n"
+    return "\n".join(lines) + "\n"

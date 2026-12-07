@@ -1,0 +1,14 @@
+{
+    "name": "root_nexus_consensus_tree",
+    "kind": "python",
+    "inputs": [
+        "input_file"
+    ],
+    "outputs": [
+        "output_file"
+    ],
+    "source_file": "root_nexus_consensus_tree.py",
+    "input_format": "NEXUS_CONSENSUS_TREE",
+    "output_format": "ROOTED_NEWICK_TREE"
+}
+

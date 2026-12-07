@@ -1,0 +1,13 @@
+{
+    "name": "root_nexus_tree_samples",
+    "kind": "python",
+    "inputs": [
+        "input_file"
+    ],
+    "outputs": [
+        "output_file"
+    ],
+    "source_file": "root_nexus_tree_samples.py",
+    "output_format": "ROOTED_NEWICK_TREE_SET",
+    "input_format": "NEXUS_TREE_SAMPLES"
+}

@@ -1,0 +1,15 @@
+
+{
+    "name": "aggregate_newick_trees",
+    "kind": "python",
+    "inputs": [
+        "tree_files"
+    ],
+    "outputs": [
+        "output_file"
+    ],
+    "source_file": "aggregate_newick_trees.py",
+    "input_format": "ROOTED_NEWICK_TREE",
+    "output_format": "ROOTED_NEWICK_TREE_SET"
+}
+

@@ -1,0 +1,13 @@
+{
+    "name": "build_phylonet_input",
+    "kind": "python",
+    "inputs": [
+        "tree_file"
+    ],
+    "outputs": [
+        "output_file"
+    ],
+    "source_file": "build_phylonet_input.py",
+    "output_format": "PHYLONET_NEXUS",
+    "input_format": "ROOTED_NEWICK_TREE_SET"
+}
