@@ -11,6 +11,22 @@
       "formats": ["fasta", "phylip", "nexus"],
       "category": "alignment"
     },
+    "posterior_tree_samples": {
+      "description": "Posterior tree samples produced independently for one or more loci.",
+      "formats": ["nexus", "newick_collection"],
+      "category": "tree_collection",
+      "inference_requirement": "Posterior tree samples come from Bayesian inference. Maximum-likelihood trees and bootstrap replicates represent different statistical evidence."
+    },
+    "posterior_tree_summary": {
+      "description": "Per-locus summary of posterior tree samples for BUCKy.",
+      "formats": ["mbsum_summary"],
+      "category": "tree_collection"
+    },
+    "consensus_gene_trees": {
+      "description": "Per-locus consensus gene trees with an explicit taxon translation table when the source format requires one.",
+      "formats": ["nexus", "newick"],
+      "category": "tree_collection"
+    },
     "best_gene_tree": {
       "description": "Maximum-likelihood gene tree for one locus.",
       "formats": ["newick"],
@@ -49,12 +65,14 @@
     "species_tree": {
       "description": "Species-level phylogenetic tree.",
       "formats": ["newick"],
-      "category": "tree"
+      "category": "tree",
+      "cannot_recover": ["gene_tree_collection"]
     },
     "quartet_concordance_factors": {
       "description": "Observed quartet concordance-factor table for network inference.",
       "formats": ["quartet_cf_table"],
-      "category": "numeric_table"
+      "category": "numeric_table",
+      "cannot_recover": ["gene_tree_collection"]
     },
     "phylogenetic_network": {
       "description": "Phylogenetic network including reticulation edges and inheritance values.",

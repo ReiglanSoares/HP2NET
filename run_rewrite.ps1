@@ -8,7 +8,7 @@ param(
     [int]$MaxWorkers = 4,
 
     [ValidateNotNullOrEmpty()]
-    [string]$Image = "phyloflow-runtime:1.0",
+    [string]$Image = "phyloflow-runtime:1.2",
 
     [switch]$DryRun
 )

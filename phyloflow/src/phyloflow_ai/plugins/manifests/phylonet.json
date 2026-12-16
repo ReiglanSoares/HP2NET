@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "plugin": {
+    "id": "phylonet",
+    "name": "PhyloNet",
+    "version": "3.8.2",
+    "kind": "scientific_tool",
+    "description": "Maximum-pseudolikelihood phylogenetic network inference from a collection of gene trees.",
+    "homepage": "https://bioinfocs.rice.edu/phylonet",
+    "license": "GPL-3.0"
+  },
+  "runtime": {
+    "kind": "java",
+    "entrypoint": "run_phylonet",
+    "command": {
+      "executable": "java",
+      "arguments": ["-jar", "{jar_file}", "{phylonet_script}"],
+      "working_directory": "{output_dir}"
+    },
+    "environment": {
+      "executables": ["java"],
+      "python_packages": [],
+      "julia_packages": [],
+      "java_minimum": "17"
+    }
+  },
+  "execution": {"pattern": "single", "parallelism": "once", "sweep_parameter": null},
+  "ports": {
+    "inputs": [
+      {"name": "gene_tree_collection", "data_type": "gene_tree_collection", "formats": ["newick_collection"], "cardinality": "one", "required": true, "description": "A collection of gene trees used to build the PhyloNet NEXUS command file."}
+    ],
+    "outputs": [
+      {"name": "phylogenetic_network", "data_type": "phylogenetic_network", "formats": ["extended_newick"], "cardinality": "one", "required": true, "description": "Inferred phylogenetic network.", "path_template": "{output_dir}/{run_name}.network"}
+    ]
+  },
+  "parameters": [
+    {"name": "jar_file", "type": "path", "required": true, "default": "/opt/phylonet/PhyloNet.jar", "cli_flag": "-jar", "description": "PhyloNet jar path."},
+    {"name": "phylonet_script", "type": "path", "required": true, "default": "phylonet.nex", "cli_flag": null, "description": "Generated NEXUS command file containing the gene trees and InferNetwork_MPL invocation."},
+    {"name": "threads", "type": "integer", "required": true, "default": 2, "minimum": 1, "cli_flag": null, "description": "Threads passed to InferNetwork_MPL."},
+    {"name": "hmax", "type": "integer", "required": true, "default": 0, "minimum": 0, "cli_flag": null, "description": "Maximum number of reticulations."},
+    {"name": "runs", "type": "integer", "required": true, "default": 1, "minimum": 1, "cli_flag": null, "description": "Independent inference runs."}
+  ],
+  "configuration": {
+    "section": "PHYLONET",
+    "bindings": {"jar_file": "PhyloNetJar", "phylonet_script": "PhyloNetScript", "threads": "PhyloNetThreads", "hmax": "PhyloNetHMax", "runs": "PhyloNetRuns"}
+  },
+  "resources": {"cpu": 2, "cpu_parameter": "threads", "memory_mb": 4096, "walltime_minutes": 120, "scales_with": "reticulations"},
+  "smoke_test": {
+    "parameter_overrides": {"threads": 2, "hmax": 0, "runs": 1},
+    "input_policy": {"max_loci": 2, "min_taxa": 4, "max_taxa": 8},
+    "success_checks": ["network_exists", "extended_newick_output_parses"]
+  },
+  "validation": {
+    "preconditions": [
+      {"id": "phylonet_gene_trees", "kind": "parse_newick", "target": "gene_tree_collection", "severity": "error", "description": "Gene trees must parse before constructing the NEXUS command file."},
+      {"id": "phylonet_java", "kind": "command_available", "target": "java", "severity": "error", "description": "Java must be available."},
+      {"id": "phylonet_jar", "kind": "exists", "target": "jar_file", "severity": "error", "description": "The PhyloNet jar must exist."}
+    ],
+    "outputs": [
+      {"id": "phylonet_network", "kind": "parse_extended_newick", "target": "phylogenetic_network", "severity": "error", "description": "The network must be valid extended Newick."}
+    ]
+  },
+  "known_issues": [],
+  "provenance": {
+    "review_status": "candidate",
+    "sources": [
+      {"id": "phylonet_documentation", "title": "PhyloNet documentation", "url": "https://wiki.rice.edu/confluence/display/PHYLONET", "kind": "official_documentation"}
+    ]
+  }
+}

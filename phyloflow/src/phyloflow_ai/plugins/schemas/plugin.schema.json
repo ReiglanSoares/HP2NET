@@ -144,6 +144,29 @@
       }
     },
     "known_issues": {"type": "array", "items": {"$ref": "#/$defs/knownIssue"}},
+    "rewrite_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {"type": "string"},
+        "required_source_patterns": {"type": "array", "items": {"type": "string"}},
+        "required_source_patterns_all": {"type": "array", "items": {"type": "string"}},
+        "required_calls": {"type": "array", "items": {"type": "string"}},
+        "forbidden_source_patterns": {"type": "array", "items": {"type": "string"}},
+        "regex_examples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text", "matches"],
+            "additionalProperties": false,
+            "properties": {
+              "text": {"type": "string"},
+              "matches": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
     "provenance": {
       "type": "object",
       "additionalProperties": false,

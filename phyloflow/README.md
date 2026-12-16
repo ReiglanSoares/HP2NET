@@ -43,7 +43,7 @@ in `phyloflow_sources/`.
 - Python 3.10 or newer
 - [Ollama](https://ollama.com/) or a configured Gemini API
 - Docker
-- The `phyloflow-runtime:1.0` image
+- The `phyloflow-runtime:1.2` image
 
 Install the Python project from the repository root:
 
@@ -78,11 +78,11 @@ ollama pull llama3.1:8b
 
 ```powershell
 docker build --no-cache `
-  -t phyloflow-runtime:1.0 `
+  -t phyloflow-runtime:1.2 `
   -f phyloflow/container/Dockerfile `
-  phyloflow/container
+  .
 
-docker run --rm phyloflow-runtime:1.0 --verify
+docker run --rm phyloflow-runtime:1.2 --verify
 ```
 
 See `phyloflow/container/README.md` for the runtime contents and compatibility
@@ -96,7 +96,7 @@ Run this command from the repository root:
 python phylo_agent2.py project rewrite-existing `
   --source D:\HP2NET_IA `
   --input D:\HP2NET_IA\phyloflow\example_data\Denv_3_outgroup `
-  --container phyloflow-runtime:1.0 `
+  --container phyloflow-runtime:1.2 `
   --repair-attempts 6 `
   --timeout 1200
 ```
@@ -104,13 +104,16 @@ python phylo_agent2.py project rewrite-existing `
 The command:
 
 1. Discovers the supported files in the existing workflow.
-2. Maps them to the focused RAxML, ASTRAL, and SNaQ workflow.
+2. Plans the requested composition from source and catalog evidence. The default composition uses RAxML, ASTRAL, and SNaQ.
 3. Generates and validates the rewritten files.
 4. Creates the published input and output layout.
 5. Runs an isolated Docker smoke test.
 6. Uses the execution logs to repair implicated files when a test fails.
 
 On success, the command prints the rewrite ID and the published project path.
+
+Use `--prompt` to select another composition. For examples and supported
+options, see the [workflow rewriter README](src/phyloflow_ai/builder/workflow_rewriter/README.md).
 
 ### Useful options
 
@@ -129,7 +132,7 @@ python phylo_agent2.py project rewrite-existing `
   --source D:\HP2NET_IA `
   --input D:\HP2NET_IA\phyloflow\example_data\Denv_3_outgroup `
   --resume rewrite_<ID> `
-  --container phyloflow-runtime:1.0
+  --container phyloflow-runtime:1.2
 ```
 
 Use `--instruction` only for an additional preservation or organization

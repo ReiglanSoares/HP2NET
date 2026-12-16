@@ -1,0 +1,8 @@
+**
+!phyloflow/
+!phyloflow/container/
+!phyloflow/container/**
+!tools/
+!tools/bucky
+!tools/mbsum
+!tools/find-cut-Linux-64

@@ -9,6 +9,78 @@ import subprocess
 
 
 @dataclass(frozen=True)
+class SmokePlan:
+    workload_suffix: str
+    tree_method: str = ""
+    network_method: str = ""
+    input_directories: tuple[str, ...] = ("input", "Input")
+    required_input_globs: tuple[str, ...] = ("*.json", "*.tar.gz")
+    diagnostic_rules: tuple[dict, ...] = ()
+    fallback_affected_files: tuple[str, ...] = ()
+    entrypoint_candidates: tuple[str, ...] = ("parsl_workflow.py", "main.py")
+    shell_setup: tuple[str, ...] = ()
+    command_arguments: tuple[str, ...] = (
+        "-s", "default.ini", "-w", "work.config", "-r", "runinfo", "-m", "4"
+    )
+    expected_runtime: dict | None = None
+    config_overrides: tuple[dict, ...] = ()
+
+    @classmethod
+    def from_composition(cls, composition):
+        suffix = str(composition.workload_suffix or "").strip()
+        tree_method, separator, network_method = suffix.partition("|")
+        runtime = composition.runtime_contract
+        return cls(
+            workload_suffix=suffix,
+            tree_method=tree_method if separator else "",
+            network_method=network_method if separator else "",
+            input_directories=tuple(
+                composition.input_contract.get(
+                    "staged_directories", ["input", "Input"]
+                )
+            ),
+            required_input_globs=tuple(
+                composition.input_contract.get(
+                    "required_globs", ["*.json", "*.tar.gz"]
+                )
+            ),
+            diagnostic_rules=tuple(
+                dict(rule)
+                for rule in composition.project_contract.get(
+                    "diagnostic_rules", []
+                )
+            ),
+            fallback_affected_files=tuple(
+                composition.project_contract.get(
+                    "fallback_affected_files", []
+                )
+            ),
+            entrypoint_candidates=tuple(
+                runtime.get("entrypoint_candidates", [
+                    "parsl_workflow.py", "main.py"
+                ])
+            ),
+            shell_setup=tuple(runtime.get("shell_setup", [])),
+            command_arguments=tuple(runtime.get("command_arguments", [
+                "-s", "default.ini", "-w", "work.config",
+                "-r", "runinfo", "-m", "4",
+            ])),
+            expected_runtime=dict(runtime.get("expected_runtime", {})),
+            config_overrides=tuple(
+                dict(item) for item in runtime.get("config_overrides", [])
+            ),
+        )
+
+
+def _default_smoke_plan():
+    from .composition import CompositionProfileRegistry, DEFAULT_COMPOSITION_ID
+
+    return SmokePlan.from_composition(
+        CompositionProfileRegistry().load(DEFAULT_COMPOSITION_ID)
+    )
+
+
+@dataclass(frozen=True)
 class RewriteSmokeResult:
     attempt: int
     returncode: int
@@ -27,12 +99,13 @@ class RewriteSmokeResult:
 class ExistingWorkflowSmokeRunner:
     """Execute a rewritten legacy-style workflow in an isolated Docker copy."""
 
-    def __init__(self, repository_root, image="phyloflow-runtime:1.0", timeout=1200):
+    def __init__(self, repository_root, image="phyloflow-runtime:1.2", timeout=1200):
         self.repository_root = Path(repository_root).resolve()
         self.image = image
         self.timeout = timeout
 
-    def run(self, project_root, internal_root, input_path, attempt):
+    def run(self, project_root, internal_root, input_path, attempt, plan=None):
+        plan = plan or _default_smoke_plan()
         project_root = Path(project_root).resolve()
         input_path = Path(input_path).resolve()
         if not input_path.is_dir():
@@ -42,32 +115,31 @@ class ExistingWorkflowSmokeRunner:
         execution_root.mkdir(parents=True, exist_ok=False)
         shutil.copytree(project_root, sandbox)
         smoke_input = sandbox / ".smoke_input"
-        self._stage_input(input_path, smoke_input)
-        self._validate_staged_input(smoke_input)
-        self._adapt_config(sandbox / "config" / "default.ini")
+        self._stage_input(input_path, smoke_input, plan)
+        self._validate_staged_input(smoke_input, plan)
+        self._adapt_config(sandbox / "config" / "default.ini", plan)
         workload = sandbox / "config" / "work.config"
         workload.parent.mkdir(parents=True, exist_ok=True)
 
         relative_sandbox = sandbox.relative_to(self.repository_root).as_posix()
         container_input = f"/workspace/{relative_sandbox}/.smoke_input"
-        workload.write_text(f"{container_input}@RAXML|MPL\n", encoding="utf-8")
-        entrypoint = self._entrypoint(sandbox)
+        staged_input_name = (
+            plan.input_directories[0] if plan.input_directories else "input"
+        )
+        workload.write_text(
+            f"{container_input}@{plan.workload_suffix}\n", encoding="utf-8"
+        )
+        entrypoint = self._entrypoint(sandbox, plan)
+        shell_parts = [*plan.shell_setup]
+        shell_parts.append(
+            "python " + entrypoint + " " + " ".join(plan.command_arguments)
+        )
         command = [
             "docker", "run", "--rm", "--network", "none",
             "-v", f"{self.repository_root}:/workspace",
             "-w", f"/workspace/{relative_sandbox}",
             self.image, "bash", "-lc",
-            (
-                "source /opt/conda/etc/profile.d/conda.sh && "
-                "conda activate phyloflow-runtime && "
-                "export PATH=/opt/julia/bin:$PATH && "
-                "export JULIA_DEPOT_PATH=/opt/julia-depot && "
-                "export ASTRAL_JAR=/opt/astral/astral.jar && "
-                # ConfigFactory resolves both names relative to project/config.
-                # Passing config/default.ini would become config/config/default.ini.
-                f"python {entrypoint} -s default.ini -w work.config "
-                "-r runinfo -m 4"
-            ),
+            " && ".join(shell_parts),
         ]
         preflight = {
             "image": self.image,
@@ -79,20 +151,12 @@ class ExistingWorkflowSmokeRunner:
             "container_mount": "/workspace",
             "container_workdir": f"/workspace/{relative_sandbox}",
             "container_dataset": container_input,
-            "container_dataset_input": f"{container_input}/input",
+            "container_dataset_input": f"{container_input}/{staged_input_name}",
             "entrypoint": entrypoint,
             "settings_argument": "default.ini",
             "workload_argument": "work.config",
-            "expected_runtime": {
-                "conda_environment": "phyloflow-runtime",
-                "python": "3.10.8",
-                "parsl": "2025.6.9",
-                "raxml": "8.2.12 multithreaded executable",
-                "astral_jar": "/opt/astral/astral.jar",
-                "julia": "1.10.2",
-                "julia_depot": "/opt/julia-depot",
-                "julia_packages": ["PhyloNetworks", "SNaQ"],
-            },
+            "smoke_plan": asdict(plan),
+            "expected_runtime": plan.expected_runtime or {},
             "docker_command": command,
         }
         (execution_root / "preflight.json").write_text(
@@ -119,7 +183,7 @@ class ExistingWorkflowSmokeRunner:
         stderr_path = execution_root / "stderr.log"
         stdout_path.write_text(stdout, encoding="utf-8")
         stderr_path.write_text(stderr, encoding="utf-8")
-        affected, summary = self.diagnose(stdout, stderr, sandbox)
+        affected, summary = self.diagnose(stdout, stderr, sandbox, plan)
         if returncode == 0 and not timed_out:
             affected = []
             summary = "rewritten workflow Docker smoke test passed"
@@ -133,7 +197,7 @@ class ExistingWorkflowSmokeRunner:
         payload["affected_files"] = list(result.affected_files)
         payload["passed"] = result.passed
         payload["failure_category"] = self._failure_category(
-            result.summary, result.passed
+            result.summary, result.passed, plan
         )
         (execution_root / "diagnosis.json").write_text(
             json.dumps(payload, indent=2), encoding="utf-8"
@@ -141,13 +205,14 @@ class ExistingWorkflowSmokeRunner:
         return result
 
     @staticmethod
-    def _stage_input(input_path, smoke_input):
+    def _stage_input(input_path, smoke_input, plan=None):
         """Stage either a legacy dataset root or a flat fixture layout."""
+        plan = plan or _default_smoke_plan()
         input_path = Path(input_path)
         legacy_input = next(
             (
                 candidate for candidate in (
-                    input_path / "input", input_path / "Input"
+                    input_path / name for name in plan.input_directories
                 )
                 if candidate.is_dir()
             ),
@@ -156,7 +221,8 @@ class ExistingWorkflowSmokeRunner:
         if legacy_input is not None:
             shutil.copytree(input_path, smoke_input)
             return
-        staged_input = smoke_input / "input"
+        staged_name = plan.input_directories[0] if plan.input_directories else "input"
+        staged_input = smoke_input / staged_name
         staged_input.mkdir(parents=True)
         for source in input_path.iterdir():
             # Extraction caches are builder internals, not workflow inputs.
@@ -169,11 +235,12 @@ class ExistingWorkflowSmokeRunner:
                 shutil.copy2(source, target)
 
     @staticmethod
-    def _validate_staged_input(smoke_input):
+    def _validate_staged_input(smoke_input, plan=None):
+        plan = plan or _default_smoke_plan()
         data_dir = next(
             (
                 candidate for candidate in (
-                    Path(smoke_input) / "input", Path(smoke_input) / "Input"
+                    Path(smoke_input) / name for name in plan.input_directories
                 )
                 if candidate.is_dir()
             ),
@@ -183,42 +250,43 @@ class ExistingWorkflowSmokeRunner:
             raise ValueError(
                 "Smoke-test staging did not create an input/ directory"
             )
-        if not list(data_dir.glob("*.json")):
-            raise ValueError(
-                f"Smoke-test staging has no metadata JSON in {data_dir}"
-            )
-        if not list(data_dir.glob("*.tar.gz")):
-            raise ValueError(
-                f"Smoke-test staging has no sequence archive in {data_dir}"
-            )
+        for pattern in plan.required_input_globs:
+            if not list(data_dir.glob(pattern)):
+                raise ValueError(
+                    f"Smoke-test staging has no file matching {pattern!r} "
+                    f"in {data_dir}"
+                )
 
     @staticmethod
-    def _failure_category(summary, passed=False):
+    def _failure_category(summary, passed=False, plan=None):
         if passed:
             return "passed"
         if summary.startswith("Docker engine"):
             return "docker_infrastructure"
         if summary.startswith("Smoke-test dataset"):
             return "dataset_staging"
+        if plan:
+            for rule in plan.diagnostic_rules:
+                if summary == rule.get("summary"):
+                    return str(rule.get("category", "scientific_stage"))
         if "Python" in summary or "runtime failure" in summary:
             return "generated_project_runtime"
-        if "RAxML" in summary:
-            return "raxml_stage"
-        if "ASTRAL" in summary:
-            return "astral_stage"
-        if "SNaQ" in summary or "Julia" in summary:
-            return "snaq_stage"
         return "unclassified"
 
     @staticmethod
-    def _entrypoint(project):
-        for candidate in ("parsl_workflow.py", "main.py"):
+    def _entrypoint(project, plan=None):
+        plan = plan or _default_smoke_plan()
+        for candidate in plan.entrypoint_candidates:
             if (project / candidate).is_file():
                 return candidate
-        raise ValueError("Rewritten project has no parsl_workflow.py or main.py entrypoint.")
+        raise ValueError(
+            "Rewritten project has no configured entrypoint: "
+            + ", ".join(plan.entrypoint_candidates)
+        )
 
     @staticmethod
-    def _adapt_config(path):
+    def _adapt_config(path, plan=None):
+        plan = plan or _default_smoke_plan()
         if not path.is_file():
             return
         parser = ConfigParser()
@@ -226,44 +294,23 @@ class ExistingWorkflowSmokeRunner:
         parser.read(path, encoding="utf-8")
         if parser.has_section("GENERAL"):
             parser.set("GENERAL", "ExecutionProvider", "LocalProvider")
-            parser.set("GENERAL", "TreeMethod", "RAXML")
-            parser.set("GENERAL", "NetworkMethod", "MPL")
-            if parser.has_option("GENERAL", "BootStrap"):
-                parser.set("GENERAL", "BootStrap", "2")
-        if parser.has_section("WORKFLOW"):
-            if parser.has_option("WORKFLOW", "MaxCore"):
-                parser.set("WORKFLOW", "MaxCore", "4")
-        if parser.has_section("RAXML"):
-            for key in ("RaxmlExecutable", "Executable"):
-                if parser.has_option("RAXML", key):
-                    parser.set("RAXML", key, "raxmlHPC-PTHREADS-AVX2")
-            for key in ("RaxmlThreads", "Threads"):
-                if parser.has_option("RAXML", key):
-                    parser.set("RAXML", key, "2")
-        if parser.has_section("ASTRAL"):
-            if parser.has_option("ASTRAL", "AstralExecDir"):
-                parser.set("ASTRAL", "AstralExecDir", "/opt/astral")
-            if parser.has_option("ASTRAL", "AstralJar"):
-                parser.set("ASTRAL", "AstralJar", "astral.jar")
-            if parser.has_option("ASTRAL", "JarPath"):
-                parser.set("ASTRAL", "JarPath", "/opt/astral/astral.jar")
-        if parser.has_section("SNAQ"):
-            for key in ("SnaqThreads", "Threads"):
-                if parser.has_option("SNAQ", key):
-                    parser.set("SNAQ", key, "2")
-            for key in ("SnaqHMax", "HMax"):
-                if parser.has_option("SNAQ", key):
-                    parser.set("SNAQ", key, "0")
-            for key in ("SnaqRuns", "Runs"):
-                if parser.has_option("SNAQ", key):
-                    parser.set("SNAQ", key, "1")
+            if plan.tree_method:
+                parser.set("GENERAL", "TreeMethod", plan.tree_method)
+            if plan.network_method:
+                parser.set("GENERAL", "NetworkMethod", plan.network_method)
+        for override in plan.config_overrides:
+            section = str(override["section"])
+            option = str(override["option"])
+            if parser.has_section(section) and parser.has_option(section, option):
+                parser.set(section, option, str(override["value"]))
         with path.open("w", encoding="utf-8") as handle:
             parser.write(handle)
 
     @staticmethod
-    def diagnose(stdout, stderr, sandbox):
+    def diagnose(stdout, stderr, sandbox, plan=None):
         import re
 
+        plan = plan or _default_smoke_plan()
         text = (stderr + "\n" + stdout[-8000:]).lower()
         available = {
             path.relative_to(sandbox).as_posix()
@@ -278,17 +325,136 @@ class ExistingWorkflowSmokeRunner:
         )
         if any(marker in text for marker in docker_engine_markers):
             return [], "Docker engine is unavailable; generated files were not executed"
-        if "jsonmissingdata" in text or "tarmissingdata" in text:
-            return [], "Smoke-test dataset layout or required metadata is invalid"
-        if (
-            "modulenotfounderror: no module named 'apps'" in text
-            or 'modulenotfounderror: no module named "apps"' in text
+        if re.search(
+            r"modulenotfounderror:\s*no module named ['\"]pandas['\"]",
+            stderr,
+            re.I,
         ):
-            affected = [
-                path for path in ("bioconfig.py", "infra_manager.py")
-                if path in available
-            ]
-            return affected, "Parsl worker import path failure"
+            return [], (
+                "Docker runtime is missing required Python dependency: pandas"
+            )
+        if (
+            "assert fut.done()" in text
+            and "dependency_resolvers.py" in text
+        ):
+            affected.update(
+                path for path in available
+                if path.endswith("parsl_workflow.py")
+            )
+            return sorted(affected), (
+                "rewritten workflow nested Parsl dependency failure"
+            )
+        missing_import = re.search(
+            r"cannot import name ['\"]([^'\"]+)['\"] from "
+            r"['\"]([^'\"]+)['\"]",
+            stderr,
+            re.I,
+        )
+        if missing_import:
+            frames_before_error = list(re.finditer(
+                r'^\s*File "[^"]+", line \d+, in ([\w.<>]+)',
+                stderr[:missing_import.start()],
+                re.M,
+            ))
+            if frames_before_error:
+                function = frames_before_error[-1].group(1)
+                for rule in plan.diagnostic_rules:
+                    if (
+                        rule.get("category") == "generated_scientific_interface"
+                        and function in rule.get("markers", [])
+                    ):
+                        return sorted(set(rule.get("affected_files", [])) & available), (
+                            "generated scientific interface runtime failure"
+                        )
+            module = missing_import.group(2).split(".")[-1]
+            affected.update(
+                path for path in available if path.endswith(f"{module}.py")
+            )
+            frames = list(
+                re.finditer(r'file "[^"]*/([^/"]+\.py)"', stderr, re.I)
+            )
+            if frames:
+                importer = frames[-1].group(1)
+                affected.update(
+                    path for path in available if path.endswith(importer)
+                )
+            return sorted(affected), "rewritten local Python symbol import failure"
+        if "expected a str for bash_app commandline, got" in text:
+            affected.update(
+                path for path in available if path.endswith("apps.py")
+            )
+            return sorted(affected), (
+                "rewritten Parsl app decorator/return contract failure"
+            )
+        if (
+            "filenotfounderror" in text
+            and re.search(
+                r"no such file or directory:.*[/\\]mrbayes[/\\]",
+                stderr,
+                re.I | re.S,
+            )
+        ):
+            affected.update(
+                path for path in available
+                if path.endswith("parsl_workflow.py")
+            )
+            return sorted(affected), "rewritten workflow folder setup failure"
+        if (
+            "filenotfounderror" in text
+            and re.search(r"\bin\s+mrbayes\b", stderr, re.I)
+        ):
+            affected.update(
+                path for path in available
+                if path.endswith(("apps.py", "parsl_workflow.py"))
+            )
+            return sorted(affected), "rewritten MrBayes input path failure"
+        if (
+            "maximum allowed length of file name is 99 characters" in text
+            or re.search(r"bash_app\s+mrbayes\s+failed", text, re.I)
+        ):
+            affected.update(
+                path for path in available if path.endswith("apps.py")
+            )
+            return sorted(affected), "rewritten MrBayes stage failure"
+        if (
+            "cannot import name" not in text
+            and ("jsonmissingdata" in text or "tarmissingdata" in text)
+        ):
+            return [], "Smoke-test dataset layout or required metadata is invalid"
+        if "outputs list is empty;" in text:
+            affected.update(
+                path for path in available
+                if path.endswith(("parsl_workflow.py", "main.py"))
+            )
+            return sorted(affected), (
+                "generated scientific interface orchestration failure"
+            )
+        if re.search(
+            r"attributeerror:\s*['\"]bioconfig['\"] object has no attribute",
+            stderr,
+            re.I,
+        ):
+            affected.update(
+                path for path in available
+                if path.endswith(("bioconfig.py", "parsl_workflow.py"))
+            )
+            return sorted(affected), (
+                "rewritten BioConfig runtime attribute failure"
+            )
+        for rule in plan.diagnostic_rules:
+            if rule.get("category") != "generated_scientific_interface":
+                continue
+            markers = tuple(
+                str(marker).casefold()
+                for marker in rule.get("markers", []) if marker
+            )
+            if markers and any(marker in text for marker in markers):
+                affected.update(
+                    set(rule.get("affected_files", [])) & available
+                )
+                return sorted(affected), str(rule.get(
+                    "summary", "generated scientific interface runtime failure"
+                ))
         traceback_files = list(
             re.finditer(r'file "[^"]*/([^/"]+\.py)"', stderr, re.I)
         )
@@ -298,31 +464,35 @@ class ExistingWorkflowSmokeRunner:
         if traceback_files:
             name = traceback_files[-1].group(1)
             affected.update(path for path in available if path.endswith(name))
-        rules = (
-            (("config", "keyerror", "no section"), {"bioconfig.py", "config/default.ini"}),
-            (("provider", "executor", "parsl"), {"infra_manager.py", "parsl_workflow.py"}),
-            (("raxml", "alignment", "phylip"), {"apps.py", "parsl_workflow.py", "bioconfig.py"}),
-            (("astral", "jarfile", "species tree"), {"apps.py", "parsl_workflow.py", "bioconfig.py"}),
-            (("snaq", "julia", "phylonetworks", "quartet"), {"apps.py", "parsl_workflow.py", "scripts/snaq.jl"}),
-        )
+        # A missing dictionary key in the workflow entrypoint commonly means
+        # that the configuration loader stopped publishing a value consumed by
+        # the entrypoint. Repair both sides of that generated-file contract.
+        if re.search(r"\bkeyerror\s*:", stderr, re.I):
+            affected.update(
+                path for path in available
+                if path.endswith("bioconfig.py")
+            )
         if not affected:
-            for markers, files in rules:
-                if any(marker in text for marker in markers):
-                    affected.update(files & available)
+            for rule in plan.diagnostic_rules:
+                markers = tuple(
+                    str(marker).casefold()
+                    for marker in rule.get("markers", [])
+                )
+                if markers and any(marker in text for marker in markers):
+                    affected.update(
+                        set(rule.get("affected_files", [])) & available
+                    )
+                    return sorted(affected), str(
+                        rule.get("summary", "rewritten workflow runtime failure")
+                    )
         if not affected:
             affected.update(
-                path for path in ("apps.py", "parsl_workflow.py", "bioconfig.py")
+                path for path in plan.fallback_affected_files
                 if path in available
             )
         summary = "rewritten workflow runtime failure"
         if "syntaxerror" in text or "importerror" in text:
             summary = "rewritten Python interface/import failure"
-        elif "snaq" in text or "julia" in text or "phylonetworks" in text:
-            summary = "rewritten SNaQ/Julia stage failure"
-        elif "astral" in text:
-            summary = "rewritten ASTRAL stage failure"
-        elif "raxml" in text:
-            summary = "rewritten RAxML stage failure"
         return sorted(affected), summary
 
     @staticmethod
@@ -339,7 +509,16 @@ class ExistingWorkflowSmokeRunner:
                     text = path.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue
-                if any(item in text.lower() for item in ("traceback", "exception", "error")):
+                is_task_stderr = (
+                    path.suffix == ".stderr" and "task_logs" in path.parts
+                )
+                if text.strip() and (
+                    is_task_stderr
+                    or any(
+                        item in text.lower()
+                        for item in ("traceback", "exception", "error")
+                    )
+                ):
                     excerpts.append(
                         f"--- {path.relative_to(sandbox).as_posix()} ---\n{text[-4000:]}"
                     )

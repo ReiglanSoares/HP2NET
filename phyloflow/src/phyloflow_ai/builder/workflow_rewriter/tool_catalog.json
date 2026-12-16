@@ -1,0 +1,311 @@
+{
+  "schema_version": 1,
+  "tools": {
+    "raxml": {
+      "name": "RAxML",
+      "plugin_id": "raxml",
+      "aliases": ["raxmlHPC"],
+      "functions": ["raxml"],
+      "collection_config": ["raxml_dir", "raxml_output"],
+      "rooted_collection_config": "raxml_rooted_output",
+      "per_locus_trees_path": "{config.raxml_dir}/RAxML_bestTree.*",
+      "per_locus_bootstraps_path": "{config.raxml_dir}/RAxML_bootstrap.*",
+      "consumes": ["sequence_alignment"],
+      "produces": ["gene_tree_collection"],
+      "workload": {"axis": "tree", "value": "RAXML"},
+      "config_sections": ["RAXML"],
+      "config_overrides": [
+        {"section": "RAXML", "option": "RaxmlExecutable", "value": "raxmlHPC-PTHREADS-AVX2", "scope": "environment"},
+        {"section": "RAXML", "option": "RaxmlThreads", "value": "2"}
+      ],
+      "diagnostic_markers": ["raxml", "alignment", "phylip"]
+    },
+    "iqtree": {
+      "name": "IQ-TREE",
+      "plugin_id": "iqtree",
+      "aliases": ["IQTREE", "iqtree2"],
+      "functions": ["iqtree"],
+      "collection_config": ["iqtree_dir", "iqtree_output"],
+      "rooted_collection_config": "iqtree_rooted_output",
+      "per_locus_trees_path": "input/phylip/*.treefile",
+      "per_locus_bootstraps_path": "input/phylip/*.ufboot",
+      "consumes": ["sequence_alignment"],
+      "produces": ["gene_tree_collection"],
+      "workload": {"axis": "tree", "value": "IQTREE"},
+      "config_sections": ["IQTREE"],
+      "config_overrides": [
+        {"section": "IQTREE", "option": "IqTreeExecutable", "value": "iqtree2", "scope": "environment"},
+        {"section": "IQTREE", "option": "IqTreeThreads", "value": "2"},
+        {"section": "GENERAL", "option": "BootStrap", "value": "1000"}
+      ],
+      "diagnostic_markers": ["iq-tree", "iqtree", "iqtree2"]
+    },
+    "astral": {
+      "name": "ASTRAL",
+      "plugin_id": "astral",
+      "aliases": [],
+      "functions": ["astral"],
+      "interface_output_directory": "astral_dir",
+      "execution_bootstrap_collection": {
+        "files": "bootstrap/*",
+        "manifest": "BSlistfiles"
+      },
+      "execution_tasks": [{
+        "id": "astral",
+        "config_folders": ["astral_dir"],
+        "inputs": {
+          "gene_trees": {"artifact": "gene_tree_collection", "delivery": "wait_then_read_path"}
+        },
+        "outputs": {
+          "species_tree": {"artifact": "initial_species_tree", "path": "{config.astral_dir}/{config.astral_output}", "kind": "file"}
+        }
+      }],
+      "consumes": ["gene_tree_collection"],
+      "produces": ["initial_species_tree"],
+      "config_sections": ["ASTRAL"],
+      "config_attributes": ["astral_exec_dir", "astral_jar", "astral", "astral_dir", "astral_output"],
+      "config_overrides": [
+        {"section": "ASTRAL", "option": "AstralExecDir", "value": "/opt/astral", "scope": "environment"},
+        {"section": "ASTRAL", "option": "AstralJar", "value": "astral.jar", "scope": "environment"}
+      ],
+      "diagnostic_markers": ["astral", "jarfile", "species tree"]
+    },
+    "snaq": {
+      "name": "SNaQ",
+      "plugin_id": "snaq",
+      "aliases": ["PhyloNetworks"],
+      "functions": ["snaq"],
+      "execution_internal_transforms": {
+        "quartet_cf": {"port": "concordance", "artifact": "gene_tree_collection"}
+      },
+      "execution_tasks": [{
+        "id": "snaq",
+        "config_folders": ["snaq_dir"],
+        "foreach": {"config": "snaq_hmax", "argument": "hmax"},
+        "parsl_throttle": {"cores": "workflow_core", "nodes": "workflow_node", "threads": "snaq_threads"},
+        "inputs": {
+          "starting_tree": {"artifact": "initial_species_tree", "delivery": "wait_then_read_path"},
+          "concordance": {"artifact": "quartet_concordance_factors", "delivery": "wait_then_read_path"}
+        },
+        "outputs": {
+          "network": {"artifact": "phylogenetic_network", "path": "{config.snaq_dir}/{dataset.name}_{dataset.tree_method}_MPL_{item}", "kind": "output_prefix"}
+        }
+      }],
+      "consumes": ["quartet_concordance_factors", "initial_species_tree"],
+      "produces": ["phylogenetic_network"],
+      "workload": {"axis": "network", "value": "MPL"},
+      "config_sections": ["SNAQ"],
+      "config_attributes": ["snaq", "snaq_threads", "snaq_hmax", "snaq_runs", "snaq_dir"],
+      "config_overrides": [
+        {"section": "SNAQ", "option": "SnaqThreads", "value": "2"},
+        {"section": "SNAQ", "option": "SnaqHMax", "value": "0"},
+        {"section": "SNAQ", "option": "SnaqRuns", "value": "1"}
+      ],
+      "diagnostic_markers": ["snaq", "julia", "phylonetworks", "quartet"]
+    },
+    "phylonet": {
+      "name": "PhyloNet",
+      "plugin_id": "phylonet",
+      "aliases": ["phylo net"],
+      "functions": ["phylonet"],
+      "workflow_functions": ["setup_phylonet_data"],
+      "artifact_input_app": "setup_phylonet_data",
+      "artifact_input_path_variable": "gene_trees",
+      "execution_tasks": [
+        {
+          "id": "setup_phylonet_data",
+          "config_folders": ["phylonet_dir"],
+          "foreach": {"config": "phylonet_hmax", "argument": "hmax"},
+          "inputs": {
+            "gene_trees": {"artifact": "gene_tree_collection", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "commands": {"artifact": "phylonet_commands", "path": "{config.phylonet_dir}/{dataset.tree_method}_{item}_{config.phylonet_input}", "kind": "file"}
+          }
+        },
+        {
+          "id": "phylonet",
+          "foreach": {"config": "phylonet_hmax"},
+          "parsl_throttle": {"cores": "workflow_core", "nodes": "workflow_node", "threads": "phylonet_threads"},
+          "inputs": {
+            "commands": {"artifact": "phylonet_commands", "delivery": "file_path_argument", "argument": "input_file", "match": "same_item"}
+          },
+          "outputs": {
+            "network": {"artifact": "phylogenetic_network", "path": "{config.phylonet_dir}/{dataset.name}_{dataset.tree_method}_MP_{item}.nex", "kind": "file"}
+          }
+        }
+      ],
+      "consumes": ["gene_tree_collection"],
+      "produces": ["phylogenetic_network"],
+      "workload": {"axis": "network", "value": "MP"},
+      "config_sections": ["PHYLONET"],
+      "config_attributes": ["phylonet", "phylonet_dir", "phylonet_hmax", "phylonet_input", "phylonet_runs", "phylonet_threads"],
+      "config_overrides": [
+        {"section": "PHYLONET", "option": "PhyloNetExecDir", "value": "/opt/phylonet", "scope": "environment"},
+        {"section": "PHYLONET", "option": "PhyloNetJar", "value": "PhyloNet.jar", "scope": "environment"},
+        {"section": "PHYLONET", "option": "PhyloNetThreads", "value": "2"},
+        {"section": "PHYLONET", "option": "PhyloNetHMax", "value": "0"},
+        {"section": "PHYLONET", "option": "PhyloNetRuns", "value": "1"}
+      ],
+      "shell_setup": ["export PHYLONET_JAR=/opt/phylonet/PhyloNet.jar"],
+      "diagnostic_markers": ["phylonet", "infernetwork_mp", "nexus", "jarfile"]
+    },
+    "mrbayes": {
+      "name": "MrBayes",
+      "plugin_id": "mrbayes",
+      "aliases": ["mb", "Mr Bayes"],
+      "functions": ["mrbayes"],
+      "interface_output_directory": "mrbayes_dir",
+      "execution_external_artifacts": {
+        "nexus_alignments": {"path": "input/nexus/*.nex", "kind": "file_set"}
+      },
+      "execution_tasks": [{
+        "id": "mrbayes",
+        "config_folders": ["mrbayes_dir"],
+        "foreach": {"input": "alignment", "argument": "input_file"},
+        "inputs": {
+          "alignment": {"artifact": "nexus_alignments", "delivery": "path_argument"}
+        },
+        "outputs": {
+          "consensus": {"artifact": "consensus_gene_trees", "path": "{config.mrbayes_dir}/*.con.tre", "kind": "file_set"},
+          "posterior": {"artifact": "posterior_tree_samples", "path": "{config.mrbayes_dir}/*.t", "kind": "file_set"}
+        }
+      }],
+      "consumes": ["sequence_alignment"],
+      "produces": ["posterior_tree_samples", "consensus_gene_trees"],
+      "workload": {"axis": "tree", "value": "MRBAYES"},
+      "config_sections": ["MRBAYES"],
+      "config_attributes": ["mrbayes", "mrbayes_parameters", "mrbayes_dir"],
+      "config_overrides": [
+        {"section": "MRBAYES", "option": "MBExecutable", "value": "mb", "scope": "environment"},
+        {"section": "MRBAYES", "option": "MBParameters", "value": "set usebeagle=no; mcmcp ngen=1000 burninfrac=.25 samplefreq=10 printfreq=100 diagnfreq=100 nruns=1 nchains=2 temp=0.40 swapfreq=10"}
+      ],
+      "diagnostic_markers": ["mrbayes", "mb"]
+    },
+    "mbsum": {
+      "name": "MBSUM",
+      "aliases": ["mbsum"],
+      "implicit_auxiliary": true,
+      "artifact_outputs": ["posterior_tree_summary"],
+      "functions": ["mbsum"],
+      "execution_tasks": [{
+        "id": "mbsum",
+        "config_folders": ["mbsum_dir"],
+        "foreach": {"input": "alignment", "argument": "input_file"},
+        "inputs": {
+          "alignment": {"artifact": "nexus_alignments", "delivery": "path_argument"},
+          "posterior": {"artifact": "posterior_tree_samples", "delivery": "wait_then_read_path", "match": "same_item"}
+        },
+        "outputs": {
+          "summary": {"artifact": "posterior_tree_summary", "path": "{config.mbsum_dir}/*.sum", "kind": "file_set"}
+        }
+      }],
+      "consumes": ["posterior_tree_samples"],
+      "produces": ["posterior_tree_summary"],
+      "config_sections": ["BUCKY"],
+      "config_attributes": ["mbsum", "mbsum_dir"],
+      "config_overrides": [
+        {"section": "BUCKY", "option": "MbSumExecutable", "value": "mbsum", "scope": "environment"}
+      ],
+      "diagnostic_markers": ["mbsum", ".in"]
+    },
+    "bucky": {
+      "name": "BUCKy",
+      "aliases": ["bucky"],
+      "implicit_auxiliary": true,
+      "artifact_outputs": ["quartet_concordance_factors"],
+      "functions": ["setup_bucky_data", "bucky", "setup_bucky_output"],
+      "execution_tasks": [
+        {
+          "id": "setup_bucky_data",
+          "config_folders": ["bucky_dir"],
+          "inputs": {
+            "summary": {"artifact": "posterior_tree_summary", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "prune_files": {"artifact": "bucky_prune_files", "path": "{config.bucky_dir}/*-prune.txt", "kind": "file_set"}
+          }
+        },
+        {
+          "id": "bucky",
+          "foreach": {"input": "prune_file", "argument": "prune_file"},
+          "inputs": {
+            "prune_file": {"artifact": "bucky_prune_files", "delivery": "path_argument"},
+            "summaries": {"artifact": "posterior_tree_summary", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "logs": {"artifact": "bucky_run_logs", "path": "{config.bucky_dir}/*.out", "kind": "file_set"},
+            "concordances": {"artifact": "bucky_run_concordances", "path": "{config.bucky_dir}/*.concordance", "kind": "file_set"}
+          }
+        },
+        {
+          "id": "setup_bucky_output",
+          "inputs": {
+            "logs": {"artifact": "bucky_run_logs", "delivery": "wait_then_read_path"},
+            "concordances": {"artifact": "bucky_run_concordances", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "concordance": {"artifact": "quartet_concordance_factors", "path": "{config.bucky_dir}/{dataset.name}.csv", "kind": "file"}
+          }
+        }
+      ],
+      "consumes": ["posterior_tree_summary"],
+      "produces": ["quartet_concordance_factors"],
+      "config_sections": ["BUCKY"],
+      "config_attributes": ["bucky", "bucky_dir"],
+      "config_overrides": [
+        {"section": "BUCKY", "option": "BuckyExecutable", "value": "bucky", "scope": "environment"},
+        {"section": "BUCKY", "option": "MbSumExecutable", "value": "mbsum", "scope": "environment"}
+      ],
+      "diagnostic_markers": ["bucky", "concordance factor"]
+    },
+    "quartet_maxcut": {
+      "name": "Quartet MaxCut",
+      "aliases": ["quartet-maxcut", "qmc"],
+      "implicit_auxiliary": true,
+      "functions": ["setup_qmc_data", "quartet_maxcut", "setup_qmc_output"],
+      "artifact_outputs": ["species_tree"],
+      "execution_tasks": [
+        {
+          "id": "setup_qmc_data",
+          "config_folders": ["quartet_maxcut_dir"],
+          "inputs": {
+            "table": {"artifact": "quartet_concordance_factors", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "quartets": {"artifact": "maxcut_quartets", "path": "{config.quartet_maxcut_dir}/{dataset.name}.txt", "kind": "file"},
+            "labels": {"artifact": "maxcut_taxon_labels", "path": "{config.quartet_maxcut_dir}/{dataset.name}.json", "kind": "file"}
+          }
+        },
+        {
+          "id": "quartet_maxcut",
+          "inputs": {
+            "quartets": {"artifact": "maxcut_quartets", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "tree": {"artifact": "maxcut_tree", "path": "{config.quartet_maxcut_dir}/{dataset.name}.tre", "kind": "file"}
+          }
+        },
+        {
+          "id": "setup_qmc_output",
+          "inputs": {
+            "tree": {"artifact": "maxcut_tree", "delivery": "wait_then_read_path"},
+            "labels": {"artifact": "maxcut_taxon_labels", "delivery": "wait_then_read_path"}
+          },
+          "outputs": {
+            "species_tree": {"artifact": "initial_species_tree", "path": "{config.quartet_maxcut_dir}/{dataset.name}.tre", "kind": "file"}
+          }
+        }
+      ],
+      "config_attributes": ["quartet_maxcut", "quartet_maxcut_exec_dir", "quartet_maxcut_dir"],
+      "consumes": ["quartet_concordance_factors"],
+      "produces": ["initial_species_tree"],
+      "config_sections": ["QUARTETMAXCUT"],
+      "config_overrides": [
+        {"section": "QUARTETMAXCUT", "option": "QmcExecDir", "value": "/usr/local/bin", "scope": "environment"},
+        {"section": "QUARTETMAXCUT", "option": "QmcExecutable", "value": "find-cut-Linux-64", "scope": "environment"}
+      ],
+      "diagnostic_markers": ["quartet maxcut", "quartet_maxcut", "find-cut"]
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "plugin": {
+    "id": "iqtree",
+    "name": "IQ-TREE",
+    "version": "2.2.0.3",
+    "kind": "scientific_tool",
+    "description": "Maximum-likelihood inference of per-locus gene trees and bootstrap replicates.",
+    "homepage": "https://github.com/iqtree/iqtree2",
+    "license": "GPL-2.0"
+  },
+  "runtime": {
+    "kind": "external_cli",
+    "entrypoint": "run_iqtree",
+    "command": {
+      "executable": "{executable}",
+      "arguments": ["-s", "{sequence_alignment}", "-m", "{model}", "-B", "{bootstrap_replicates}", "-T", "{threads}", "--seed", "{seed}", "--prefix", "{output_dir}/{run_name}"],
+      "working_directory": "{output_dir}"
+    },
+    "environment": {
+      "executables": ["iqtree2"],
+      "python_packages": [],
+      "julia_packages": [],
+      "java_minimum": null
+    }
+  },
+  "execution": {
+    "pattern": "map",
+    "parallelism": "per_locus",
+    "sweep_parameter": null,
+    "run_name_policy": {"source": "locus_stem", "sanitize": true, "unique_within": "output_dir"}
+  },
+  "ports": {
+    "inputs": [
+      {"name": "sequence_alignment", "data_type": "sequence_alignment", "formats": ["phylip", "fasta", "nexus"], "cardinality": "one", "required": true, "description": "One aligned locus."}
+    ],
+    "outputs": [
+      {"name": "best_gene_tree", "data_type": "best_gene_tree", "formats": ["newick"], "cardinality": "one", "required": true, "description": "Best maximum-likelihood gene tree.", "path_template": "{output_dir}/{run_name}.treefile"},
+      {"name": "bootstrap_gene_trees", "data_type": "bootstrap_gene_trees", "formats": ["newick_collection"], "cardinality": "one", "required": true, "description": "Ultrafast bootstrap gene trees.", "path_template": "{output_dir}/{run_name}.ufboot"}
+    ]
+  },
+  "parameters": [
+    {"name": "executable", "type": "string", "required": true, "default": "iqtree2", "cli_flag": null, "description": "IQ-TREE 2 executable."},
+    {"name": "model", "type": "string", "required": true, "default": "GTR+G", "cli_flag": "-m", "description": "Substitution model."},
+    {"name": "threads", "type": "integer", "required": true, "default": 2, "minimum": 1, "cli_flag": "-T", "description": "Worker threads."},
+    {"name": "bootstrap_replicates", "type": "integer", "required": true, "default": 1000, "minimum": 1000, "cli_flag": "-B", "description": "Ultrafast bootstrap replicates."},
+    {"name": "seed", "type": "integer", "required": true, "default": 12345, "minimum": 1, "cli_flag": "--seed", "description": "Random seed."}
+  ],
+  "configuration": {
+    "section": "IQTREE",
+    "bindings": {"executable": "IqTreeExecutable", "model": "IqTreeModel", "threads": "IqTreeThreads", "bootstrap_replicates": "BootStrap", "seed": "Seed"}
+  },
+  "resources": {"cpu": 2, "cpu_parameter": "threads", "memory_mb": 2048, "walltime_minutes": 60, "scales_with": "sites"},
+  "smoke_test": {
+    "parameter_overrides": {"threads": 2, "bootstrap_replicates": 1000},
+    "input_policy": {"max_loci": 2, "min_taxa": 4, "max_taxa": 8, "max_sites": 500},
+    "success_checks": ["best_gene_tree_exists", "bootstrap_gene_trees_exists", "newick_outputs_parse"]
+  },
+  "validation": {
+    "preconditions": [
+      {"id": "iqtree_input", "kind": "parse_alignment", "target": "sequence_alignment", "severity": "error", "description": "The alignment must parse."},
+      {"id": "iqtree_executable", "kind": "command_available", "target": "executable", "severity": "error", "description": "iqtree2 must be available."}
+    ],
+    "outputs": [
+      {"id": "iqtree_best_tree", "kind": "parse_newick", "target": "best_gene_tree", "severity": "error", "description": "The best tree must be valid Newick."},
+      {"id": "iqtree_bootstraps", "kind": "parse_newick", "target": "bootstrap_gene_trees", "severity": "error", "description": "Bootstrap trees must be valid Newick."}
+    ]
+  },
+  "known_issues": [],
+  "provenance": {
+    "review_status": "candidate",
+    "sources": [
+      {"id": "iqtree_repository", "title": "IQ-TREE 2 repository", "url": "https://github.com/iqtree/iqtree2", "kind": "official_repository"}
+    ]
+  }
+}

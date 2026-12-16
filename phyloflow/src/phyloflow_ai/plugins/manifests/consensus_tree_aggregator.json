@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "plugin": {"id": "consensus_tree_aggregator", "name": "Consensus gene-tree aggregator", "version": "1.0.0", "kind": "converter", "description": "Converts per-locus consensus gene trees into a deterministic newline-delimited Newick collection while preserving taxon identifiers.", "homepage": "https://biopython.org/wiki/Phylo", "license": "BSD-3-Clause"},
+  "runtime": {"kind": "python", "entrypoint": "aggregate_consensus_gene_trees", "command": null, "environment": {"executables": [], "python_packages": [{"distribution": "biopython", "module": "Bio"}], "julia_packages": [], "java_minimum": null}},
+  "execution": {"pattern": "reduce", "parallelism": "once", "sweep_parameter": null},
+  "ports": {
+    "inputs": [{"name": "consensus_gene_trees", "data_type": "consensus_gene_trees", "formats": ["nexus", "newick"], "cardinality": "many", "required": true, "description": "Exactly one selected consensus tree per locus."}],
+    "outputs": [{"name": "gene_tree_collection", "data_type": "gene_tree_collection", "formats": ["newick_collection"], "cardinality": "one", "required": true, "description": "One validated Newick gene tree per line in stable locus order.", "path_template": "{output_dir}/consensus_gene_trees.newick"}]
+  },
+  "parameters": [],
+  "configuration": {"section": null, "bindings": {}},
+  "resources": {"cpu": 1, "memory_mb": 512, "walltime_minutes": 10, "scales_with": "loci"},
+  "smoke_test": {"parameter_overrides": {}, "input_policy": {"max_loci": 10, "max_taxa": 20}, "success_checks": ["gene_tree_collection_exists", "all_newick_records_parse", "taxon_names_preserved"]},
+  "validation": {
+    "preconditions": [{"id": "one_consensus_per_locus", "kind": "nonempty", "target": "consensus_gene_trees", "severity": "error", "description": "Each locus must contribute exactly one nonempty consensus tree."}],
+    "outputs": [{"id": "consensus_collection_parse", "kind": "parse_newick", "target": "gene_tree_collection", "severity": "error", "description": "Every output record must parse as Newick."}, {"id": "consensus_taxa", "kind": "taxon_set_match", "target": "gene_tree_collection", "severity": "error", "description": "Nexus translation must preserve biological taxon identifiers."}],
+    "implementation": [{"id": "translated_nexus", "kind": "regex_any", "symbols": ["translate", "newick"], "description": "Nexus consensus inputs must honor translation tables before Newick serialization."}]
+  },
+  "known_issues": [{"signature": "Two string taxonomies?", "cause": "Annotated MrBayes Nexus trees were passed directly to an incompatible Nexus parser.", "remediation": "Read the translate block, remove square-bracket branch annotations, parse the cleaned tree as Newick, and restore translated taxon names."}],
+  "rewrite_contract": {
+    "description": "Treat inputs only as Parsl dependency futures. After they complete, discover one .con.tre file per locus under config.mrbayes_dir with glob.glob. Require outputs[0] and resolve its filepath when it is a Parsl File. In each Nexus file use re.findall or a compiled pattern's findall to extract the single con_50_majrule declaration. Use one capture for its expression, including any leading [&U] or [&R], and stop before the first semicolon. The pattern may use inline flags or explicit re flags. Reject zero or multiple matches with the locus filename. Strip square-bracket annotations from the captured expression, append one semicolon, parse only that expression as Newick, and restore terminal names using the translate block. Never pass the full Nexus text or another tree declaration to Phylo.read.",
+    "required_source_patterns": [".con.tre"],
+    "required_source_patterns_all": ["translate", "newick", "get_terminals", "mrbayes_dir", "filepath"],
+    "required_calls": ["glob.glob", "findall", "Phylo.read", "get_terminals", "Phylo.write"],
+    "regex_examples": [
+      {"text": "begin trees;\n   tree con_50_majrule = [&U] (1,2);\n   tree other = (3,4);\nend;", "matches": ["[&U] (1,2)"]},
+      {"text": "   tree con_50_majrule = [&U]\n(1,2);\nend;", "matches": ["[&U]\n(1,2)"]},
+      {"text": "tree other = [&U] (1,2);", "matches": []}
+    ],
+    "forbidden_source_patterns": [".sum", "mbsum_dir", "Phylo.parse", "Bio.Nexus", "Nexus.Nexus", "Phylocore"]
+  },
+  "provenance": {"review_status": "candidate", "sources": [{"id": "biopython_phylo", "title": "Biopython Phylo documentation", "url": "https://biopython.org/wiki/Phylo", "kind": "official_documentation"}]}
+}

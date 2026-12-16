@@ -1,0 +1,346 @@
+{
+  "id": "raxml_astral_snaq",
+  "display_name": "RAxML, ASTRAL and SNaQ",
+  "description": "Infer gene trees with RAxML, a species tree with ASTRAL, and a phylogenetic network with SNaQ.",
+  "steps": [
+    {
+      "id": "gene_trees",
+      "tool": "RAxML",
+      "role": "gene_tree_inference",
+      "depends_on": []
+    },
+    {
+      "id": "species_tree",
+      "tool": "ASTRAL",
+      "role": "species_tree_inference",
+      "depends_on": ["gene_trees"]
+    },
+    {
+      "id": "network",
+      "tool": "SNaQ",
+      "role": "network_inference",
+      "depends_on": ["gene_trees", "species_tree"]
+    }
+  ],
+  "required_roles": [
+    "configuration",
+    "configuration_loader",
+    "infrastructure",
+    "scientific_apps",
+    "workflow_entrypoint",
+    "snaq_script",
+    "workload"
+  ],
+  "role_default_sources": {
+    "configuration": "config/default.ini",
+    "configuration_loader": "bioconfig.py",
+    "infrastructure": "infra_manager.py",
+    "scientific_apps": "apps.py",
+    "workflow_entrypoint": "parsl_workflow.py",
+    "snaq_script": "scripts/snaq.jl",
+    "workload": "config/work.config"
+  },
+  "output_paths": [
+    "apps.py",
+    "appsexception.py",
+    "bioconfig.py",
+    "infra_manager.py",
+    "parsl_workflow.py",
+    "scripts/snaq.jl",
+    "config/default.ini",
+    "config/work.config",
+    "config/parsl.env"
+  ],
+  "obsolete_output_paths": [
+    "utils.py",
+    "config/slurm.ini",
+    "config/parsl_slurm.env",
+    "submit.sh",
+    "submit_on_ssd.sh"
+  ],
+  "excluded_tools": {
+    "iqtree": ["iq-tree", "iq tree"],
+    "mrbayes": ["mr bayes"],
+    "bucky": [],
+    "quartet_maxcut": ["quartet maxcut", "quartet-maxcut", "qmc"],
+    "phylonet": ["phylo net"]
+  },
+  "file_contracts": {
+    "apps.py": {
+      "include_sources": ["utils.py"],
+      "replace_mapping_fields": true,
+      "preserve": [
+        "setup_phylip_data",
+        "raxml",
+        "setup_tree_output",
+        "astral",
+        "snaq",
+        "create_folders",
+        "Cache",
+        "tuplify",
+        "app_reuse"
+      ],
+      "remove": [
+        "root_tree",
+        "iqtree",
+        "prepare_prunetrees",
+        "mrbayes",
+        "mbsum",
+        "setup_bucky_data",
+        "bucky",
+        "setup_bucky_output",
+        "setup_qmc_data",
+        "quartet_maxcut",
+        "setup_qmc_output",
+        "setup_phylonet_data",
+        "phylonet",
+        "plot_networks"
+      ],
+      "required_interfaces": [
+        "Preserve the original signatures and Parsl decorators of setup_phylip_data, raxml, setup_tree_output, astral, snaq and create_folders.",
+        "Inline Cache, tuplify and app_reuse from utils.py; do not import a separate utils module.",
+        "Import focused exception classes from appsexception.py."
+      ],
+      "required_functions": [
+        "setup_phylip_data",
+        "raxml",
+        "setup_tree_output",
+        "astral",
+        "snaq",
+        "create_folders"
+      ],
+      "forbidden_functions": [
+        "iqtree",
+        "root_tree",
+        "mrbayes",
+        "mbsum",
+        "bucky",
+        "setup_bucky_data",
+        "setup_bucky_output",
+        "setup_qmc_data",
+        "quartet_maxcut",
+        "setup_qmc_output",
+        "setup_phylonet_data",
+        "phylonet",
+        "plot_networks"
+      ],
+      "forbidden_imports": ["utils"],
+      "generation_directive": "STRICT APPS.PY SCOPE:\nThe output may contain only the imports and helper definitions required by setup_phylip_data, raxml, setup_tree_output, astral, snaq and create_folders. Inline Cache, tuplify and app_reuse from utils.py only when referenced. Do not retain applications excluded by this composition."
+    },
+    "parsl_workflow.py": {
+      "include_sources": ["utils.py"],
+      "replace_mapping_fields": true,
+      "preserve": [
+        "raxml_snaq",
+        "prepare_to_run",
+        "main",
+        "CircularList",
+        "argument parsing and Parsl load/cleanup"
+      ],
+      "remove": [
+        "raxml_phylonet",
+        "iqtree_snaq",
+        "iqtree_phylonet",
+        "mrbayes_snaq",
+        "plot_networks and all MP branches"
+      ],
+      "required_interfaces": [
+        "Call only apps.setup_phylip_data, apps.create_folders, apps.raxml, apps.setup_tree_output, apps.astral and apps.snaq.",
+        "Inline CircularList from utils.py; do not import utils.py."
+      ],
+      "forbidden_imports": ["utils"],
+      "allowed_module_calls": {
+        "apps": [
+          "setup_phylip_data",
+          "create_folders",
+          "raxml",
+          "setup_tree_output",
+          "astral",
+          "snaq"
+        ]
+      },
+      "generation_directive": "STRICT ENTRYPOINT SCOPE:\nInline CircularList from utils.py and retain only the orchestration declared by this composition profile."
+    },
+    "appsexception.py": {
+      "role": "workflow_exceptions",
+      "source_files": ["appsexception.py"],
+      "preserve": [
+        "Only exception classes referenced by the generated Python files"
+      ],
+      "remove": [
+        "Exceptions used exclusively by workflow branches excluded by this composition"
+      ],
+      "required_interfaces": [
+        "Preserve constructor signatures of every retained exception"
+      ],
+      "generation_directive": "STRICT EXCEPTION SCOPE:\nKeep only exception classes imported or raised by the generated Python files. Preserve their original constructor signatures and messages."
+    },
+    "config/parsl.env": {
+      "role": "worker_environment",
+      "source_files": ["config/parsl.env"],
+      "preserve": ["Worker runtime environment initialization"],
+      "remove": ["Host-specific module load commands"],
+      "required_interfaces": [
+        "Configure the container Conda, Julia, ASTRAL and PATH values"
+      ]
+    },
+    "config/default.ini": {
+      "required_interfaces": [
+        "GENERAL.Environ must reference the generated config/parsl.env."
+      ],
+      "generation_directive": "STRICT LOCAL CONFIGURATION:\nSet Environ = parsl.env. Do not reference parsl_slurm.env or slurm.ini."
+    },
+    "bioconfig.py": {
+      "required_interfaces": [
+        "Read GENERAL.Environ with an optional fallback. When it is absent or blank, do not open an environment file.",
+        "Always export the generated project directory on PYTHONPATH for Parsl workers."
+      ],
+      "optional_config_keys": ["Environ"],
+      "unconditional_text": ["export PYTHONPATH"],
+      "generation_directive": "STRICT OPTIONAL ENVIRONMENT HANDLING:\nRead Environ with ConfigParser.get(..., fallback=''). When empty, do not open an environment file. Always initialize the worker PYTHONPATH outside optional conditionals."
+    }
+  },
+  "project_contract": {
+    "required_files": [
+      "apps.py",
+      "bioconfig.py",
+      "infra_manager.py",
+      "parsl_workflow.py",
+      "config/default.ini",
+      "config/work.config",
+      "config/parsl.env"
+    ],
+    "python_reference_interfaces": [
+      {
+        "caller": "parsl_workflow.py",
+        "module": "apps",
+        "provider": "apps.py"
+      }
+    ],
+    "local_modules": {
+      "apps": "apps.py",
+      "appsexception": "appsexception.py",
+      "bioconfig": "bioconfig.py",
+      "infra_manager": "infra_manager.py"
+    },
+    "validate_imports_in": [
+      "apps.py",
+      "appsexception.py",
+      "bioconfig.py",
+      "infra_manager.py",
+      "parsl_workflow.py"
+    ],
+    "config_file_references": [
+      {
+        "file": "config/default.ini",
+        "section": "GENERAL",
+        "option": "Environ",
+        "base_dir": "config",
+        "required": true
+      }
+    ],
+    "fallback_affected_files": [
+      "apps.py",
+      "parsl_workflow.py",
+      "bioconfig.py"
+    ],
+    "diagnostic_rules": [
+      {
+        "markers": [
+          "modulenotfounderror: no module named 'apps'",
+          "modulenotfounderror: no module named \"apps\""
+        ],
+        "affected_files": ["bioconfig.py", "infra_manager.py"],
+        "summary": "Parsl worker import path failure",
+        "category": "worker_import_path"
+      },
+      {
+        "markers": ["keyerror", "no section", "configparser"],
+        "affected_files": ["bioconfig.py", "config/default.ini"],
+        "summary": "rewritten configuration runtime failure",
+        "category": "configuration"
+      },
+      {
+        "markers": ["provider", "executor", "parsl"],
+        "affected_files": ["infra_manager.py", "parsl_workflow.py"],
+        "summary": "rewritten Parsl infrastructure failure",
+        "category": "infrastructure"
+      },
+      {
+        "markers": ["raxml", "alignment", "phylip"],
+        "affected_files": ["apps.py", "parsl_workflow.py", "bioconfig.py"],
+        "summary": "rewritten RAxML stage failure",
+        "category": "raxml_stage"
+      },
+      {
+        "markers": ["astral", "jarfile", "species tree"],
+        "affected_files": ["apps.py", "parsl_workflow.py", "bioconfig.py"],
+        "summary": "rewritten ASTRAL stage failure",
+        "category": "astral_stage"
+      },
+      {
+        "markers": ["snaq", "julia", "phylonetworks", "quartet"],
+        "affected_files": ["apps.py", "parsl_workflow.py", "scripts/snaq.jl"],
+        "summary": "rewritten SNaQ/Julia stage failure",
+        "category": "snaq_stage"
+      }
+    ]
+  },
+  "input_contract": {
+    "default_candidates": [
+      "phyloflow/example_data/Denv_3_outgroup",
+      "example_data/Denv_3_outgroup"
+    ],
+    "staged_directories": ["input", "Input"],
+    "required_globs": ["*.json", "*.tar.gz"]
+  },
+  "runtime_contract": {
+    "entrypoint_candidates": ["parsl_workflow.py", "main.py"],
+    "shell_setup": [
+      "source /opt/conda/etc/profile.d/conda.sh",
+      "conda activate phyloflow-runtime",
+      "export PATH=/opt/julia/bin:$PATH",
+      "export JULIA_DEPOT_PATH=/opt/julia-depot",
+      "export ASTRAL_JAR=/opt/astral/astral.jar"
+    ],
+    "command_arguments": [
+      "-s", "default.ini",
+      "-w", "work.config",
+      "-r", "runinfo",
+      "-m", "4"
+    ],
+    "expected_runtime": {
+      "conda_environment": "phyloflow-runtime",
+      "python": "3.10.8",
+      "parsl": "2025.6.9",
+      "raxml": "8.2.12 multithreaded executable",
+      "iqtree": "2.2.0 (iqtree2 executable)",
+      "astral_jar": "/opt/astral/astral.jar",
+      "julia": "1.10.2",
+      "julia_depot": "/opt/julia-depot",
+      "julia_packages": ["PhyloNetworks", "SNaQ"]
+    },
+    "config_overrides": [
+      {"section": "GENERAL", "option": "BootStrap", "value": "2"},
+      {"section": "WORKFLOW", "option": "MaxCore", "value": "4"},
+      {"section": "RAXML", "option": "RaxmlExecutable", "value": "raxmlHPC-PTHREADS-AVX2"},
+      {"section": "RAXML", "option": "Executable", "value": "raxmlHPC-PTHREADS-AVX2"},
+      {"section": "RAXML", "option": "RaxmlThreads", "value": "2"},
+      {"section": "RAXML", "option": "Threads", "value": "2"},
+      {"section": "IQTREE", "option": "IqTreeExecutable", "value": "iqtree2"},
+      {"section": "IQTREE", "option": "IqTreeThreads", "value": "2"},
+      {"section": "IQTREE", "option": "Threads", "value": "2"},
+      {"section": "ASTRAL", "option": "AstralExecDir", "value": "/opt/astral"},
+      {"section": "ASTRAL", "option": "AstralJar", "value": "astral.jar"},
+      {"section": "ASTRAL", "option": "JarPath", "value": "/opt/astral/astral.jar"},
+      {"section": "SNAQ", "option": "SnaqThreads", "value": "2"},
+      {"section": "SNAQ", "option": "Threads", "value": "2"},
+      {"section": "SNAQ", "option": "SnaqHMax", "value": "0"},
+      {"section": "SNAQ", "option": "HMax", "value": "0"},
+      {"section": "SNAQ", "option": "SnaqRuns", "value": "1"},
+      {"section": "SNAQ", "option": "Runs", "value": "1"}
+    ]
+  },
+  "workload_suffix": "RAXML|MPL",
+  "runtime_target": "phyloflow-runtime:1.2"
+}

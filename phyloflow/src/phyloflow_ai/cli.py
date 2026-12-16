@@ -5,11 +5,12 @@ import argparse
 import inspect
 import json
 import os
+import sys
 import warnings
 from pathlib import Path
 from .engine.component_planner import plan_component_chain
 from .agents import run_agent1_planner, run_agent2_test_generator
-from .builder.workflow_rewriter import ExistingWorkflowRewriter
+from .builder.workflow_rewriter import ExistingWorkflowRewriter, ScientificInterfaceGapError
 from .llm import GenerationCancelled
 from .plugins.cli import run_plugin_command
 from .engine.generated_assets import ArtifactError, run_artifact_command
@@ -1566,6 +1567,8 @@ source commands:
 plugin commands:
   plugins list [--json]
   plugins validate [PLUGIN_ID]
+project rewrite command:
+  project rewrite-existing [--prompt TEXT | --prompt-file FILE] [--profile ID]
 project builder commands:
   project plan [--prompt TEXT | --prompt-file FILE] --input DIRECTORY [--contract-mode MODE]
   project generate BUILD_ID [--max-attempts N]
@@ -1856,7 +1859,7 @@ workflow execution:
         "rewrite-existing",
         help=(
             "Use the configured AI to map and rewrite an existing working workflow "
-            "as a focused RAxML -> ASTRAL -> SNaQ project."
+            "from a verified composition profile."
         ),
     )
     rewrite_project_parser.add_argument(
@@ -1869,11 +1872,28 @@ workflow execution:
         "--instruction", default="",
         help="Additional preservation or organization instruction for the AI.",
     )
+    rewrite_prompt_group = rewrite_project_parser.add_mutually_exclusive_group()
+    rewrite_prompt_group.add_argument(
+        "--prompt",
+        help="Natural-language description of the requested workflow composition.",
+    )
+    rewrite_prompt_group.add_argument(
+        "--prompt-file",
+        help="Read the workflow composition request from a UTF-8 file.",
+    )
+    rewrite_project_parser.add_argument(
+        "--profile",
+        help=(
+            "Use a named verified composition profile. When omitted, the "
+            "baseline is reused for a matching request and other prompts are "
+            "planned dynamically from the indexed source workflow."
+        ),
+    )
     rewrite_project_parser.add_argument(
         "--input", help="Dataset used by the Docker smoke test."
     )
     rewrite_project_parser.add_argument(
-        "--container", default="phyloflow-runtime:1.0",
+        "--container", default="phyloflow-runtime:1.2",
         help="Docker image used to test the rewritten workflow.",
     )
     rewrite_project_parser.add_argument(
@@ -1890,6 +1910,13 @@ workflow execution:
     )
     rewrite_project_parser.add_argument(
         "--resume", help="Resume an existing rewrite ID without remapping completed files.",
+    )
+    rewrite_project_parser.add_argument(
+        "--interactive", action="store_true",
+        help=(
+            "Ask for user guidance when a requested scientific interface "
+            "cannot be found in the source project."
+        ),
     )
 
     arguments = parser.parse_args()
@@ -2000,17 +2027,59 @@ workflow execution:
     return arguments
 
 def _run_rewrite_command(arguments):
-    result = ExistingWorkflowRewriter().rewrite(
-        arguments.source,
-        instruction=arguments.instruction,
-        output_root=arguments.output,
-        execute=not arguments.no_test,
-        input_path=arguments.input,
-        image=arguments.container,
-        repair_attempts=arguments.repair_attempts,
-        timeout=arguments.timeout,
-        resume_id=arguments.resume,
-    )
+    prompt = arguments.prompt or ""
+    if arguments.prompt_file:
+        prompt_path = Path(arguments.prompt_file).expanduser().resolve()
+        if not prompt_path.is_file():
+            raise ValueError(f"Rewrite prompt file not found: {prompt_path}")
+        prompt = prompt_path.read_text(encoding="utf-8").strip()
+        if not prompt:
+            raise ValueError(f"Rewrite prompt file is empty: {prompt_path}")
+    planning_guidance = ""
+    while True:
+        try:
+            result = ExistingWorkflowRewriter().rewrite(
+                arguments.source,
+                instruction=arguments.instruction,
+                prompt=prompt,
+                profile_id=arguments.profile,
+                output_root=arguments.output,
+                execute=not arguments.no_test,
+                input_path=arguments.input,
+                image=arguments.container,
+                repair_attempts=arguments.repair_attempts,
+                timeout=arguments.timeout,
+                resume_id=arguments.resume,
+                planning_guidance=planning_guidance,
+            )
+            break
+        except ScientificInterfaceGapError as error:
+            if not arguments.interactive or not error.accepts_guidance:
+                raise
+            if not sys.stdin.isatty():
+                raise ValueError(
+                    "--interactive requires a terminal that can read user input."
+                ) from error
+            print(f"\n[NEEDS INPUT] {error}")
+            print(
+                "Identify the function, script, command, or source path that "
+                "supplies the required input. "
+                "If a transformation is needed, describe which output it uses "
+                "and how it prepares that input. "
+                "Press ENTER to stop safely."
+            )
+            try:
+                answer = input("> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if not answer:
+                raise ValueError(
+                    "Workflow rewrite stopped because the scientific interface "
+                    "gap was not resolved."
+                ) from error
+            planning_guidance = (
+                planning_guidance + "\n" + answer
+            ).strip()
     print(f"Rewrite ID: {result.rewrite_id}")
     print(f"Rewritten project: {result.project_root}")
     print("Files: " + ", ".join(result.files))
@@ -2111,7 +2180,7 @@ def run():
         print(f"[INTEGRATION ERROR] {error}")
         return 1
 
-    except (ValueError, OSError, json.JSONDecodeError) as error:
+    except (ValueError, OSError, json.JSONDecodeError, ScientificInterfaceGapError) as error:
         print(f"[ERROR] {error}")
         return 1
     except GenerationCancelled:
